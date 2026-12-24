@@ -6,9 +6,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.config.settings import settings
-from app.glue_sheet.controller import GlueSheet
+from app.glue_sheet.controller import GlueSheet, GlueSyringe
 from app.motion.controller import MotionController
 from app.motion.gcode_driver import GcodeDriver
+from app.motion.dispenser import load_dispenser
+from app.motion.klipper import KlipperMotion
+from app.motion.klipper_sim import KlipperSim
 from app.motion.mock_driver import MockSerial
 from app.motion.serial_config import load_serial_port
 from app.runtime.camera import Camera
@@ -18,6 +21,22 @@ from app.runtime.events import EventBus
 from app.runtime.job_runner import JobRunner
 from app.runtime.state import JobPhase, RuntimeContext
 from app.vision.template_loader import StoneTemplate, build_template_from_dxf_bytes
+
+
+def _mock_driver() -> GcodeDriver:
+    klipper = settings.firmware == "klipper"
+    return GcodeDriver.from_serial(KlipperSim() if klipper else MockSerial())
+
+
+def _make_motion(driver: GcodeDriver) -> MotionController:
+    return KlipperMotion(driver) if settings.firmware == "klipper" else MotionController(driver)
+
+
+def _make_glue() -> GlueSheet:
+    if settings.firmware == "klipper":
+        load_dispenser(settings.calibration_dir)
+        return GlueSyringe.from_settings(settings.calibration_dir, settings)
+    return GlueSheet.from_calibration(settings.calibration_dir, settings)
 
 
 @dataclass
@@ -37,7 +56,7 @@ class AppServices:
     def ensure_glue(self) -> GlueSheet:
         """Yapışkan levha durumu — seri port / motion gerektirmez."""
         if self.glue is None:
-            self.glue = GlueSheet.from_calibration(settings.calibration_dir, settings)
+            self.glue = _make_glue()
         return self.glue
 
     def reload_glue_sheet(self) -> GlueSheet:
@@ -67,15 +86,15 @@ class AppServices:
         self.ensure_camera()
         if self.motion is None:
             if mock:
-                driver = GcodeDriver.from_serial(MockSerial())
+                driver = _mock_driver()
             else:
                 saved_port = load_serial_port(settings.calibration_dir)
                 if saved_port:
                     settings.serial_port = saved_port
                 driver = GcodeDriver(settings.serial_port, settings.serial_baud)
-            self.motion = MotionController(driver)
+            self.motion = _make_motion(driver)
         if self.glue is None:
-            self.glue = GlueSheet.from_calibration(settings.calibration_dir, settings)
+            self.glue = _make_glue()
 
     async def init_hardware_async(self) -> None:
         """P2-A9: Async hardware init — serial open + 2 sn boot bekleme'yi
@@ -86,7 +105,7 @@ class AppServices:
         self.ensure_camera()
         if self.motion is None:
             if mock:
-                driver = GcodeDriver.from_serial(MockSerial())
+                driver = _mock_driver()
             else:
                 saved_port = load_serial_port(settings.calibration_dir)
                 if saved_port:
@@ -95,9 +114,9 @@ class AppServices:
                 driver = await GcodeDriver.open(
                     settings.serial_port, settings.serial_baud
                 )
-            self.motion = MotionController(driver)
+            self.motion = _make_motion(driver)
         if self.glue is None:
-            self.glue = GlueSheet.from_calibration(settings.calibration_dir, settings)
+            self.glue = _make_glue()
 
     async def load_job(self, csv_text: str, dxf_bytes: bytes | None) -> dict:
         # Önceki job_runner varsa güvenli durdur: aksi halde yeni job yüklenirken
@@ -106,7 +125,9 @@ class AppServices:
         # I/O'da takılırsa timeout/cancel ile sınırla.
         if self.runner is not None:
             try:
-                await asyncio.wait_for(self.runner.stop(), timeout=5.0)
+                await asyncio.wait_for(
+                    self.runner.stop(), timeout=settings.stop_timeout_s + 5.0
+                )
             except (asyncio.TimeoutError, Exception):
                 # Görev hâlâ yaşıyorsa manuel iptal et
                 t = getattr(self.runner, "_task", None)
@@ -121,6 +142,15 @@ class AppServices:
         self.ctx.state.phase = JobPhase.PREPARING
         try:
             self.rows = parse_placement_csv(csv_text)
+            # Tepsiden hangi türün alındığı ayırt edilmez: karışık iş taşları yanlış
+            # yere koyar. Klipper çevrimi tür değişince durup yeni taşı ister.
+            kinds = sorted({r.type_key for r in self.rows})
+            if len(kinds) > 1 and settings.firmware != "klipper":
+                raise ValueError(
+                    "Bu işte birden fazla taş türü var ("
+                    f"{', '.join(f'{n} {h:g} mm'.strip() for n, h in kinds)}). "
+                    "Her taş türü için ayrı iş yükleyin."
+                )
             template_shape_id = resolve_template_shape_id(self.rows)
             # P3-D31: dxf_bytes field kaldırıldı; sadece local param kullan.
             if dxf_bytes:

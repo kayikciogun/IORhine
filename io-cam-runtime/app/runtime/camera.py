@@ -14,6 +14,9 @@ from app.runtime.camera_sources import (
 )
 
 
+STALE_S = 2.0  # bundan eski kare canlı görüntü sayılmaz
+
+
 class Camera:
     """Threaded USB capture camera."""
 
@@ -43,6 +46,7 @@ class Camera:
         # kadar VLM'e gönderilmemesi gereken kareyi işaretler.
         self._frames_since_open = 0
         self._warmup_frames = 5
+        self._opened: CameraSourceConfig | None = None  # şu an açık olan kaynak
 
     @property
     def config(self) -> CameraSourceConfig | None:
@@ -55,6 +59,8 @@ class Camera:
         # hatayı yeniden fırlat; thread yine de başlatılır (yeniden deneme için).
         # select_source(deferred) ile aynı anda thread reopen yapmasın.
         self._reopen.clear()
+        if self.is_live and self._opened == self._config:
+            return  # aynı kamera zaten görüntü veriyor; kapatıp açmak saniyeler kaybettirir
         try:
             self._open_source()
         except Exception as e:
@@ -66,8 +72,10 @@ class Camera:
         # ``_latest`` hiç dolmaz ve ``capture()`` hata verir.
         self._start_thread()
 
-    def _open_source(self) -> None:
+    def _open_source(self, *, only_if_closed: bool = False) -> None:
         with self._open_lock:
+            if only_if_closed and self._source is not None:
+                return  # beklerken başka bir iş parçacığı açtı
             cfg = self._config
             if cfg is None and not self.mock:
                 saved = load_saved_config(settings.calibration_dir)
@@ -80,8 +88,13 @@ class Camera:
             self.close_source_only()
             time.sleep(0.05)
             try:
-                self._source = create_frame_source(cfg, mock_hardware=self.mock)  # type: ignore[arg-type]
-                self._source.open()
+                source = create_frame_source(  # type: ignore[arg-type]
+                    cfg, mock_hardware=self.mock, size=(settings.camera_width, settings.camera_height)
+                )
+                source.open()
+                # Açılış bitmeden yayımlama: okuma döngüsü yarım kaynağı görmesin.
+                self._source = source
+                self._opened = self._config
                 with self._lock:
                     self._latest = None
                     self._error = ""
@@ -98,6 +111,7 @@ class Camera:
             except Exception:
                 pass
             self._source = None
+        self._opened = None
 
     def _start_thread(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -128,8 +142,11 @@ class Camera:
 
             try:
                 if self._source is None:
-                    self._open_source()
-                ok, frame = self._source.read() if self._source else (False, None)
+                    self._open_source(only_if_closed=True)
+                source = self._source
+                ok, frame = source.read() if source else (False, None)
+                if source is not self._source:
+                    continue  # okurken kamera değişti: eski kameranın karesini kullanma
                 if ok and frame is not None:
                     self._read_failures = 0
                     with self._lock:
@@ -174,16 +191,39 @@ class Camera:
         ``is_live`` ile çağıran kod kare hazır mı bakabilir.
         """
         with self._lock:
-            if self._latest is not None:
-                return self._latest.copy()
+            if self._fresh():
+                return self._latest.copy()  # type: ignore[union-attr]
             err = self._error or "Kamera frame yok"
         raise RuntimeError(err)
 
+    def capture_after(self, t: float, timeout: float = 1.0) -> np.ndarray:
+        """``time.monotonic()`` olarak ``t`` anından sonra okunan ilk kareyi döndür."""
+        end = max(t, time.monotonic()) + timeout
+        while time.monotonic() < end:
+            with self._lock:
+                if self._latest is not None and self._latest_ts >= t:
+                    return self._latest.copy()
+            time.sleep(0.005)
+        raise RuntimeError(self.error or "Kamera yeni kare vermiyor")
+
+    def capture_ready(self, timeout: float = 5.0) -> np.ndarray:
+        """Kamera yeni açıldıysa pozlama oturana kadar bekle, sonra taze kare döndür."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.is_warm:
+                return self.capture_after(time.monotonic(), timeout=max(0.2, end - time.monotonic()))
+            time.sleep(0.02)
+        raise RuntimeError(self.error or "Kamera görüntü vermiyor")
+
+    def _fresh(self) -> bool:
+        """Kablo çıkınca son kare bellekte kalır; eski kare canlı sayılmaz."""
+        return self._latest is not None and time.monotonic() - self._latest_ts < STALE_S
+
     @property
     def is_live(self) -> bool:
-        """Son geçerli kamera karesi var mı?"""
+        """Kamera şu an görüntü veriyor mu?"""
         with self._lock:
-            return self._latest is not None
+            return self._fresh()
 
     @property
     def is_warm(self) -> bool:

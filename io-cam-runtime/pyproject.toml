@@ -15,6 +15,9 @@ dependencies = [
     "python-multipart>=0.0.12",
     "websockets>=13.0",
     "ezdxf>=1.3.0",
+    # Varsayılan taş bulucu (IO_CAM_DETECTOR=yolo).
+    "ultralytics>=8.3.0",
+    "psutil>=5.9",
     # Linux/Windows: Falcon CUDA (PagedInferenceEngine) + ONNX GPU.
     # 1.27+ PyPI wheel CUDA 13 ister; runtime PyTorch CUDA 12.x (cu128).
     "falcon-perception[torch]>=1.0.0; sys_platform != 'darwin'",

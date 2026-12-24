@@ -287,6 +287,25 @@ def ai_snapshot_detect(
     max_stones: int = _DEFAULT_MAX_STONES,
     exclude_boxes: list[tuple[int, int, int, int]] | None = None,
 ) -> tuple[list[dict[str, Any]], np.ndarray, str]:
+    from app.config.settings import load_settings
+
+    if load_settings().detector == "yolo":
+        # Falcon'suz hat: eğitilmiş YOLO taşı + düz/ters'i verir (Falcon hiç yüklenmez).
+        from app.vision import yolo_detect
+
+        return yolo_detect.detect(
+            frame,
+            max_stones=max_stones,
+            exclude_boxes=exclude_boxes,
+            thresh_val=thresh_val,
+            invert_threshold=invert_threshold,
+            use_pca_angle=use_pca_angle,
+            is_symmetric=is_symmetric,
+            draw=draw,
+            block_size=block_size,
+            c_val=c_val,
+        )
+
     t0 = time.perf_counter()
     out = frame.copy() if draw else frame
     objects: list[dict[str, Any]] = []
@@ -648,6 +667,7 @@ class Stone:
     by1: int = 0
     bx2: int = 0
     by2: int = 0
+    size_mm: tuple[float, float] | None = None  # ölçülen (boy, en); kontur yoksa None
 
 
 def detect_all(
@@ -658,15 +678,25 @@ def detect_all(
     cal_dir=None,
     max_stones: int | None = None,
     exclude_boxes: list[tuple[int, int, int, int]] | None = None,
+    is_symmetric: bool | None = None,
+    thickness: float | None = None,
 ) -> list[Stone]:
+    """``thickness`` verilirse taşın yeri tepsideki gerçek yüksekliğine göre düzeltilir."""
     from app.config.settings import load_settings
-    from app.vision.calibration import load_homography, pixel_to_robot
+    from app.vision.calibration import (
+        load_homography,
+        load_homography_info,
+        pixel_angle_to_robot,
+        pixel_to_robot,
+        shift_to_height,
+    )
     if homography is None and cal_dir is not None:
         homography = load_homography(cal_dir)
 
     live = load_settings()
     stones_limit = max_stones if max_stones is not None else live.vlm_max_stones
-    is_symmetric = template.is_symmetric if hasattr(template, "is_symmetric") else True
+    if is_symmetric is None:
+        is_symmetric = template.is_symmetric if hasattr(template, "is_symmetric") else True
     objects, _, _ = ai_snapshot_detect(
         frame,
         prompt=live.vlm_prompt,
@@ -676,15 +706,42 @@ def detect_all(
         exclude_boxes=exclude_boxes,
     )
 
+    lift = None
+    if homography is not None and cal_dir is not None and thickness is not None:
+        h, w = frame.shape[:2]
+        lift = dict(
+            below=pixel_to_robot((w - 1) / 2, (h - 1) / 2, homography),  # kamera dik bakar
+            camera_z=live.kl_camera_z,
+            plane_z=live.kl_tray_z + load_homography_info(cal_dir).get("board_mm", 0.0),
+            z=live.kl_tray_z + thickness / 2,  # görünen dış hattın ortalama yüksekliği
+        )
+
     stones = []
     for obj in objects:
+        size = None
         rx, ry = float(obj["cx"]), float(obj["cy"])
+        angle = float(obj["angle"])
         if homography is not None:
+            angle = pixel_angle_to_robot(rx, ry, angle, homography)
             rx, ry = pixel_to_robot(obj["cx"], obj["cy"], homography)
+            scale = 1.0
+            if lift is not None:
+                rx, ry, scale = shift_to_height(rx, ry, **lift)
+            outline = obj.get("contour")
+            if outline and len(outline) >= 3:
+                mm = cv2.perspectiveTransform(np.array(outline, np.float64).reshape(-1, 1, 2), homography)
+                sides = cv2.minAreaRect(mm.astype(np.float32))[1]
+                size = (max(sides) * scale, min(sides) * scale)
+                m = cv2.moments(mm.astype(np.float32))
+                if not is_symmetric and m["m00"]:
+                    # Kutu ortası damlada taş döndükçe kayar; tasarım gibi ağırlık merkezini al.
+                    rx, ry = m["m10"] / m["m00"], m["m01"] / m["m00"]
+                    if lift is not None:
+                        rx, ry, _ = shift_to_height(rx, ry, **lift)
         stones.append(Stone(
             x=float(obj["cx"]),
             y=float(obj["cy"]),
-            angle=obj["angle"],
+            angle=angle,
             score=obj["score"],
             area=obj.get("area", 0.0),
             robot_x=rx,
@@ -695,5 +752,6 @@ def detect_all(
             by1=int(obj.get("by1", 0)),
             bx2=int(obj.get("bx2", 0)),
             by2=int(obj.get("by2", 0)),
+            size_mm=size,
         ))
     return stones

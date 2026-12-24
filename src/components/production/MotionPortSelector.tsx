@@ -82,10 +82,10 @@ export default function MotionPortSelector({ disabled, onSelected }: Props) {
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] font-medium text-foreground/80">Motion USB / Marlin</p>
+        <p className="text-xs font-medium text-foreground/80">Makine bağlantısı (USB)</p>
         {status?.mock_hardware && (
-          <Badge variant="secondary" className="h-4 px-1 text-[9px]">
-            Mock
+          <Badge variant="secondary" className="h-4 px-1 text-xs">
+            Taklit
           </Badge>
         )}
       </div>
@@ -96,8 +96,8 @@ export default function MotionPortSelector({ disabled, onSelected }: Props) {
           onValueChange={setSelected}
           disabled={disabled || loading || !canSelect}
         >
-          <SelectTrigger className="h-7 text-[11px] flex-1">
-            <SelectValue placeholder={status?.mock_hardware ? 'Mock hardware' : 'USB port seçin…'} />
+          <SelectTrigger className="h-8 text-xs flex-1">
+            <SelectValue placeholder={status?.mock_hardware ? 'Taklit makine' : 'USB port seçin…'} />
           </SelectTrigger>
           <SelectContent>
             <SelectGroup>
@@ -123,7 +123,7 @@ export default function MotionPortSelector({ disabled, onSelected }: Props) {
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 w-7 p-0 shrink-0"
+          className="h-8 w-8 p-0 shrink-0"
           onClick={() => refresh()}
           disabled={loading || disabled}
         >
@@ -133,7 +133,7 @@ export default function MotionPortSelector({ disabled, onSelected }: Props) {
         <Button
           type="button"
           size="sm"
-          className="h-7 text-[10px] px-2.5 shrink-0"
+          className="h-8 text-xs px-2.5 shrink-0"
           onClick={handleApply}
           disabled={!selected || applying || disabled || status?.mock_hardware}
         >
@@ -141,20 +141,20 @@ export default function MotionPortSelector({ disabled, onSelected }: Props) {
         </Button>
       </div>
 
-      <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-        <Badge variant="outline" className="font-normal text-[9px] h-4 px-1">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Badge variant="outline" className="font-normal text-xs h-4 px-1">
           Aktif
         </Badge>
         <span className="truncate">{activeLabel}</span>
       </div>
 
       {!loading && !status?.mock_hardware && ports.length === 0 && (
-        <p className="text-[10px] text-amber-700 dark:text-amber-400 leading-snug">
+        <p className="text-xs text-amber-700 dark:text-amber-400 leading-snug">
           Seri port bulunamadı. Kartı takın veya mock için <code>./scripts/start.sh --mock</code>.
         </p>
       )}
 
-      {error && <p className="text-[10px] text-destructive leading-snug">{error}</p>}
+      {error && <p className="text-xs text-destructive leading-snug">{error}</p>}
     </div>
   );
 }

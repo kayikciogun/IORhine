@@ -22,6 +22,7 @@ export interface PickPlaceConfig {
 export interface PlacementOrder {
   index: number;
   stoneTypeId: string;
+  stoneTypeName: string;
   shapeId: string;        // DXF kontur handle
   pickX: number;
   pickY: number;
@@ -29,4 +30,8 @@ export interface PlacementOrder {
   placeY: number;
   placeAngle: number;
   thickness: number;       // mm — taş kalınlığı
+  length: number;          // mm — çizimdeki boy
+  width: number;           // mm — çizimdeki en
+  /** Kaç derecede bir aynı görünür: 0 yuvarlak, 90 kare, 180 navet, 360 damla. */
+  period: number;
 }

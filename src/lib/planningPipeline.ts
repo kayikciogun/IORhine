@@ -7,26 +7,16 @@ import type { PickPlaceConfig, StoneType } from '@/types/pickplace';
 import { generateStripData } from '@/operations/stripGenerator';
 import { buildPlacementOrders } from '@/operations/placementOrders';
 import { placementOrdersToCsv } from '@/operations/csvExport';
+import { countStones } from '@/lib/stoneShape';
 import { ordersToRows } from '@/lib/placementCsv';
 import { savePlacementSnapshot } from '@/lib/appSessionStore';
+import { followFabricContour, sendFabricContour } from '@/lib/fabricContour';
 import {
   loadGlueStripSnapshot,
   saveGlueStripSnapshot,
   syncGlueStripToRuntime,
   type GlueStripSnapshot,
 } from '@/lib/glueStripSync';
-
-export type PipelineStepId =
-  | 'dxf'
-  | 'stones'
-  | 'send';
-
-export type PipelineStep = {
-  id: PipelineStepId;
-  label: string;
-  done: boolean;
-  hint?: string;
-};
 
 export type PlanningBundle = {
   v: 1;
@@ -40,36 +30,6 @@ export type PlanningBundle = {
 };
 
 const LS_BUNDLE = 'rhinecnc:v1:planningBundle';
-
-export function countAssignedStones(stoneTypes: StoneType[]): number {
-  return stoneTypes.reduce((a, s) => a + s.contourIds.length, 0);
-}
-
-export function getPipelineSteps(
-  hasDxf: boolean,
-  stoneCount: number,
-): PipelineStep[] {
-  return [
-    {
-      id: 'dxf',
-      label: 'DXF çizim yüklendi',
-      done: hasDxf,
-      hint: hasDxf ? undefined : 'Sol panelden .dxf seçin',
-    },
-    {
-      id: 'stones',
-      label: 'Taş tipi oluşturuldu ve kontur atandı',
-      done: stoneCount > 0,
-      hint: stoneCount > 0 ? `${stoneCount} kontur` : 'Taş tipi ekleyip DXF’ten atayın',
-    },
-    {
-      id: 'send',
-      label: 'Makineye gönder → Production',
-      done: false,
-      hint: 'Son adım',
-    },
-  ];
-}
 
 export function savePlanningBundle(bundle: Omit<PlanningBundle, 'v'>): void {
   if (typeof window === 'undefined') return;
@@ -102,6 +62,9 @@ export type SendToMachineInput = {
   /** Glue Levha’da Üret’e basıldıysa true; yoksa gönderimde otomatik üretilir */
   requireGluePreview?: boolean;
   gluePreviewDone?: boolean;
+  /** Kumaşın dış çizgisi (DXF çizgileri); boşsa hizalama istenmez. */
+  fabricContourIds?: string[];
+  fabricRefs?: { x: number; y: number }[];
 };
 
 export type SendToMachineResult = {
@@ -117,7 +80,7 @@ export type SendToMachineResult = {
 export async function sendPlanningToMachine(
   input: SendToMachineInput,
 ): Promise<SendToMachineResult> {
-  const stoneCount = countAssignedStones(input.stoneTypes);
+  const stoneCount = countStones(input.scene, input.stoneTypes);
   if (stoneCount === 0) {
     return { ok: false, message: 'Hiç kontur atanmamış. Taş tipi oluşturup DXF’ten atayın.' };
   }
@@ -163,10 +126,14 @@ export async function sendPlanningToMachine(
 
   try {
     await syncGlueStripToRuntime(glueSnap);
+    const fabric = input.fabricContourIds?.length
+      ? followFabricContour(input.scene, input.fabricContourIds).points
+      : [];
+    await sendFabricContour(fabric, fabric.length ? input.fabricRefs ?? [] : []);
   } catch (e) {
     return {
       ok: false,
-      message: e instanceof Error ? e.message : 'Runtime’a yapışkan levha gönderilemedi.',
+      message: e instanceof Error ? e.message : 'Plan makineye gönderilemedi.',
     };
   }
 

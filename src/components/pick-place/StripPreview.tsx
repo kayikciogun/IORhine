@@ -6,9 +6,9 @@ import { useDxf } from '../../contexts/DxfContext';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
-import { Download, LayoutGrid, AlertCircle, RefreshCw } from 'lucide-react';
+import { Download, AlertCircle, RefreshCw } from 'lucide-react';
 import { loadGlueStripSnapshot, saveGlueStripSnapshot } from '@/lib/glueStripSync';
-import { countAssignedStones } from '@/lib/planningPipeline';
+import { countStones } from '@/lib/stoneShape';
 import {
   generateStripData,
   exportStripToDxf,
@@ -35,7 +35,7 @@ export default function StripPreview() {
 
   useEffect(() => {
     if (hydratedRef.current || !dxfScene) return;
-    const n = countAssignedStones(stoneTypes);
+    const n = countStones(dxfScene, stoneTypes);
     if (n === 0) return;
     hydratedRef.current = true;
     const snap = loadGlueStripSnapshot();
@@ -76,13 +76,12 @@ export default function StripPreview() {
   };
 
   const totalStones = useMemo(
-    () => stoneTypes.reduce((acc, st) => acc + st.contourIds.length, 0),
-    [stoneTypes],
+    () => countStones(dxfScene, stoneTypes),
+    [dxfScene, stoneTypes],
   );
 
   const handleGenerate = () => {
     if (!dxfScene) {
-      alert('DXF sahnesi henuz yuklenmedi!');
       return;
     }
     const generated = generateStripData(dxfScene, stoneTypes, cfg);
@@ -135,34 +134,29 @@ export default function StripPreview() {
   const cellSzUi = finiteOrEmpty(cfg.cellSize);
 
   return (
-    <div className="flex flex-col h-full bg-background/50">
-      <div className="flex justify-between items-start mb-2.5">
-        <div>
-          <h2 className="text-sm font-semibold flex items-center gap-1.5">
-            <LayoutGrid className="w-4 h-4 text-primary" />
-            Glue Levha (opsiyonel)
-          </h2>
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            İsterseniz önizleyin; gönderimde otomatik üretilir.
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={handleGenerate} disabled={totalStones === 0} className="h-8">
-            <RefreshCw className="w-3.5 h-3.5 mr-1" />
-            Uret
-          </Button>
-          <Button variant="secondary" size="sm" onClick={handleDownloadDxf} disabled={cells.length === 0} className="h-8">
-            <Download className="w-3.5 h-3.5 mr-1" />
-            DXF
-          </Button>
-        </div>
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-sm font-medium">Yapışkan levha şablonu</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Yalnız yapışkan levhalı eski makine için. Şırıngalı makinede gerekmez.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="secondary" size="sm" onClick={handleGenerate} disabled={totalStones === 0}>
+          <RefreshCw />
+          Önizle
+        </Button>
+        <Button variant="secondary" size="sm" onClick={handleDownloadDxf} disabled={cells.length === 0}>
+          <Download />
+          DXF indir
+        </Button>
       </div>
 
       {/* Ayarlar */}
-      <div className="grid grid-cols-2 gap-3 mb-3 bg-muted/20 p-3 rounded-lg border border-border">
+      <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label htmlFor="strip-row-length" className="text-[11px] text-muted-foreground mb-1 block">
-            Sütun / Satir
+          <Label htmlFor="strip-row-length" className="text-xs text-muted-foreground mb-1 block">
+            Bir satırdaki karo
           </Label>
           <Input
             id="strip-row-length"
@@ -175,8 +169,8 @@ export default function StripPreview() {
           />
         </div>
         <div>
-          <Label htmlFor="strip-cell-size" className="text-[11px] text-muted-foreground mb-1 block">
-            Hucre (mm)
+          <Label htmlFor="strip-cell-size" className="text-xs text-muted-foreground mb-1 block">
+            Karo boyu (mm)
           </Label>
           <Input
             id="strip-cell-size"
@@ -192,12 +186,12 @@ export default function StripPreview() {
 
       {/* Stale CTA — opsiyonel olduğu için bilgi amaçlı */}
       {isStale && cells.length > 0 && (
-        <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-blue-500/30 bg-blue-500/5 px-3 py-2">
-          <span className="text-xs text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/50 px-3 py-2">
+          <span className="text-xs text-foreground flex items-center gap-1.5">
             <RefreshCw className="w-3 h-3" />
-            Ayarlar değişti — önizlemeyi yenileyin (gönderimde otomatik üretilir).
+            Ayarlar değişti — önizlemeyi yenileyin.
           </span>
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleGenerate}>
+          <Button size="sm" variant="outline" className="h-8 text-xs" onClick={handleGenerate}>
             Önizle
           </Button>
         </div>
@@ -206,14 +200,14 @@ export default function StripPreview() {
       {totalStones === 0 ? (
         <div className="text-center p-4 m-auto border border-dashed rounded-lg text-muted-foreground w-full">
           <AlertCircle className="w-6 h-6 mb-2 opacity-50 mx-auto" />
-          <p className="text-sm">Henuz tas atanmamis.</p>
+          <p className="text-sm">Henüz taş seçilmedi.</p>
         </div>
       ) : (
         <div className="flex-1 bg-muted/30 border border-border rounded-lg overflow-auto relative p-3 flex justify-center items-start custom-scrollbar">
           {cells.length === 0 ? (
             <div className="text-center text-muted-foreground m-auto text-sm">
-              <p>Onizlemek icin <strong>Uret</strong>'e tiklayin.</p>
-              <p className="text-xs mt-1 text-muted-foreground/70">{totalStones} tas · her hucre hedef acida gosterilir</p>
+              <p>Görmek için «Önizle» deyin.</p>
+              <p className="text-xs mt-1 text-muted-foreground/70">{totalStones} taş, her biri konacağı açıda gösterilir</p>
             </div>
           ) : (
             <svg

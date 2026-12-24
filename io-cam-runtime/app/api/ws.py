@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import secrets
 import time
 
 import cv2
@@ -17,16 +18,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["websocket"])
 
 
+async def _authorized(websocket: WebSocket) -> bool:
+    """P3-G45: ``?token=`` doğrulaması. ``settings.control_token`` boşsa kapalıdır."""
+    token = settings.control_token
+    if token and not secrets.compare_digest(
+        websocket.query_params.get("token", "").encode(), token.encode()
+    ):
+        await websocket.close(code=4401)  # Unauthorized
+        return False
+    return True
+
+
 @router.websocket("/ws/control")
 async def ws_control(websocket: WebSocket):
-    # P3-G45: Auth token — ``?token=`` query param. ``settings.control_token``
-    # boş ise auth disabled (dev/test). Production'ta set et.
-    token = settings.control_token
-    if token:
-        client_token = websocket.query_params.get("token", "")
-        if client_token != token:
-            await websocket.close(code=4401)  # Unauthorized
-            return
+    if not await _authorized(websocket):
+        return
     await websocket.accept()
     services.ws_clients.append(websocket)
 
@@ -61,7 +67,14 @@ async def ws_control(websocket: WebSocket):
                 continue
             cmd = msg.get("cmd")
             if cmd == "start":
-                if services.runner:
+                from app.vision import stone_train
+
+                if await asyncio.to_thread(stone_train.running):
+                    await services.bus.emit(
+                        "error",
+                        {"code": "training", "msg": "Taş modeli öğreniyor. Bitmesini bekleyin ya da iptal edin."},
+                    )
+                elif services.runner:
                     await services.runner.start()
                 else:
                     await services.bus.emit(
@@ -79,12 +92,18 @@ async def ws_control(websocket: WebSocket):
                 await services.runner.stop()
             elif cmd == "estop" and services.motion:
                 # E-stop: M410 + vakum kapat + çalışan job_runner._task'i iptal et.
-                # Aksi halde acil durdurma sonrası _run_loop devam edebilir ve
-                # güvensiz hareketler üretebilir.
-                services.motion.emergency_stop()
+                # Sürücü kilitlenir; _run_loop yeni hareket gönderemez.
                 services.ctx.stop_requested = True
-                services.ctx.pause_event.set()
                 services.ctx.state.phase = JobPhase.ERROR
+                try:
+                    await asyncio.to_thread(services.motion.emergency_stop)
+                except Exception as e:
+                    logger.exception("E-stop yazılamadı")
+                    await services.bus.emit(
+                        "error",
+                        {"code": "estop_failed", "msg": f"E-stop karta yazılamadı, gücü kesin: {e}"},
+                    )
+                services.ctx.pause_event.set()
                 await services.bus.emit("error", {"code": "estop", "msg": "Emergency stop"})
                 runner = services.runner
                 if runner is not None:
@@ -106,6 +125,8 @@ async def ws_control(websocket: WebSocket):
 
 @router.websocket("/ws/camera")
 async def ws_camera(websocket: WebSocket):
+    if not await _authorized(websocket):
+        return
     await websocket.accept()
     interval = 1.0 / max(settings.camera_idle_fps, 1.0)
     prev_t = time.monotonic()

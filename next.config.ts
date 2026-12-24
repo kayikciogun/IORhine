@@ -6,7 +6,7 @@ import path from 'path';
 const useStandalone = process.env.NEXT_STANDALONE !== '0';
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  devIndicators: false, // rozet sol alttaki düğmelerin üstüne biniyor
   // Strict mod: gerçek tip hataları build'i kırsın. ``ignoreBuildErrors`` ve
   // ``ignoreDuringBuilds`` CI'da gizli hataları maskeleyebilir; yerel geliştirme
   // sırasında ``NEXT_IGNORE_BUILD_ERRORS=1`` ile geçici olarak bypass edilebilir.

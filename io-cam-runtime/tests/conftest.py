@@ -46,8 +46,8 @@ def _reset_services():
     _jr_mod._ai_status_fn = _orig_ai_status
 
 
-@pytest.fixture
-def tmp_cal_dir(monkeypatch) -> Path:
+@pytest.fixture(autouse=True)
+def tmp_cal_dir(monkeypatch, _reset_services) -> Path:
     """Her test için izole calibration dizini; test sonunda otomatik temizlenir.
 
     ``settings.calibration_dir`` monkey-patch ile bu dizine yönlendirilir; böylece

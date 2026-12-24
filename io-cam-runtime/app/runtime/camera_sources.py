@@ -106,8 +106,10 @@ class OpenCvFrameSource(FrameSource):
         *,
         use_v4l2: bool = False,
         device_name: str | None = None,
+        size: tuple[int, int] | None = None,
     ):
         self.source = source
+        self.size = size  # None: sürücünün varsayılanı
         self.use_v4l2 = use_v4l2
         self.device_name = (device_name or "").strip() or None
         self._cap = None
@@ -127,6 +129,11 @@ class OpenCvFrameSource(FrameSource):
             self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
             self._cap.set(cv2.CAP_PROP_FPS, settings.camera_idle_fps)
+        if self.size is not None and platform.system() != "Darwin":
+            # MJPG olmadan USB 2.0 8 MP kareyi taşıyamaz.
+            self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*"MJPG"))
+            self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.size[0])
+            self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.size[1])
         try:
             self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         except Exception:
@@ -542,11 +549,25 @@ def scan_usb_devices() -> list[CameraDeviceInfo]:
     return []
 
 
+_scan_lock = threading.Lock()
+_last_scan: tuple[float, dict[str, list[dict[str, Any]]]] | None = None
+
+
 def list_all_devices() -> dict[str, list[dict[str, Any]]]:
-    return {"usb": [d.to_dict() for d in scan_usb_devices()]}
+    """Kameraları tara. Aynı anda iki tarama DirectShow'u süreçle birlikte çökertir;
+    sırada bekleyen, az önce biten taramanın sonucunu alır."""
+    global _last_scan
+    asked = time.monotonic()
+    with _scan_lock:
+        if _last_scan is None or _last_scan[0] < asked:
+            found = {"usb": [d.to_dict() for d in scan_usb_devices()]}
+            _last_scan = (time.monotonic(), found)
+        return _last_scan[1]
 
 
-def create_frame_source(cfg: CameraSourceConfig, *, mock_hardware: bool = False) -> FrameSource:
+def create_frame_source(
+    cfg: CameraSourceConfig, *, mock_hardware: bool = False, size: tuple[int, int] | None = None
+) -> FrameSource:
     if mock_hardware or cfg.kind == "mock":
         return MockFrameSource()
 
@@ -561,6 +582,6 @@ def create_frame_source(cfg: CameraSourceConfig, *, mock_hardware: bool = False)
             names = _windows_dshow_device_names()
             if 0 <= src < len(names):
                 device_name = names[src]
-        return OpenCvFrameSource(src, use_v4l2=use_v4l2, device_name=device_name)
+        return OpenCvFrameSource(src, use_v4l2=use_v4l2, device_name=device_name, size=size)
 
     raise ValueError(f"Unknown camera kind: {cfg.kind}")

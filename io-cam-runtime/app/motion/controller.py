@@ -4,7 +4,22 @@ import re
 from typing import Literal
 
 from app.config.settings import settings
-from app.motion.gcode_driver import GcodeDriver
+from app.motion.gcode_driver import GcodeDriver, MarlinError
+
+_SENSOR_RE = re.compile(r"(?:value|input|state)\s*[:=]\s*([01])\b", re.IGNORECASE)
+
+
+def parse_sensor_state(text: str) -> bool | None:
+  """Dijital giriş cevabını çöz: Marlin ``Input = 1``, Klipper ``PRESSED``."""
+  m = _SENSOR_RE.search(text)
+  if m:
+    return m.group(1) == "1"
+  low = text.lower()
+  if "released" in low:
+    return False
+  if "pressed" in low:
+    return True
+  return None
 
 
 class MotionController:
@@ -17,9 +32,16 @@ class MotionController:
     self.driver = driver
     self.rotation_axis = rotation_axis or settings.rotation_axis
     self.c_pos = 0.0
+    # A ekseninin sarılmamış (unwrapped) mutlak konumu. G90'da ``G1 A`` hedef
+    # konumdur; delta göndermek ikinci dönüşten itibaren yanlış açıya götürür.
+    self._a_abs = 0.0
     self._e_absolute = False
 
   def home(self) -> None:
+    # E-stop sonrası sürücü kilitlidir; yalnızca yeniden referans alma açar.
+    clear_halt = getattr(self.driver, "clear_halt", None)
+    if clear_halt is not None:
+      clear_halt()
     self.driver.send("G21")
     self.driver.send("G90")
     self.driver.send("G28")
@@ -34,6 +56,7 @@ class MotionController:
       # E modunda sonraki hareketler için mutlak moda dönmek güvenli; relative
       # dönüşler _rotate tarafından M82 + G91 ile yapılıyor.
     self.c_pos = 0.0
+    self._a_abs = 0.0
     self._e_absolute = False
     self.move_to_safe_z()
 
@@ -50,26 +73,23 @@ class MotionController:
     self.move_z(settings.safe_z)
 
   def rotate_c(self, delta_deg: float) -> None:
-    self._rotate(delta_deg, relative=True)
+    self._rotate(delta_deg)
 
   def rotate_c_to(self, abs_deg: float) -> None:
     delta = ((abs_deg - self.c_pos + 180) % 360) - 180
-    self._rotate(delta, relative=True)
+    self._rotate(delta)
     self.c_pos = abs_deg % 360
 
-  def _rotate(self, delta_deg: float, *, relative: bool) -> None:
+  def _rotate(self, delta_deg: float) -> None:
     if abs(delta_deg) < 1e-6:
       return
     f = settings.rotation_feed
     if self.rotation_axis == "A":
-      # Marlin A ekseni relative modda delta alır; mutlak ise delta yerine hedef açıyı yaz.
-      if relative:
-        self.driver.send(f"G1 A{delta_deg:.3f} F{f:.0f}")
-      else:
-        self.driver.send(f"G1 A{delta_deg:.3f} F{f:.0f}")
-      self.c_pos = (self.c_pos + (delta_deg if relative else 0.0)) % 360
-      if not relative:
-        self.c_pos = delta_deg % 360
+      # home() G90 (mutlak) seçer: birikmiş hedef konumu gönder.
+      target = self._a_abs + delta_deg
+      self.driver.send(f"G1 A{target:.3f} F{f:.0f}")
+      self._a_abs = target
+      self.c_pos = target % 360
     else:
       # E ekseni: M82 mutlak, M83 relative. delta_deg her zaman bağıl dönüş;
       # mutlak hedef istendiyse rotate_c_to() zaten delta'ya çevirdi. Bu yüzden
@@ -93,20 +113,18 @@ class MotionController:
     pin = settings.vacuum_sensor_pin
     if pin is None:
       return True
-    lines = self.driver.send(f"M42 P{pin}")
-    text = " ".join(lines).lower()
-    # Marlin M42 cevabı: ``Pin: <N> Value:1`` veya ``ok``. Eski/sahte firmware
-    # ``ok`` döndürebilir ama Value alanı yoksa "gripped" varsayımı yanlış olur.
-    # ``"1" in text`` çok geniş — ``ok`` (içinde '1' yok ama) veya firmware
-    # sürümü ``1.0`` gibi alt-string'leri yanlış pozitif yapar. Bu yüzden
-    # ``value:1`` (Marlin M42 formatı) veya ``s255`` (M106 echo) arıyoruz.
-    if "value:1" in text or "s255" in text:
-      return True
-    # ``value:0`` veya ``s0`` ise açıkça serbest → False.
-    if "value:0" in text or "s0" in text:
-      return False
-    # Belirsiz cevap (sadece ``ok``) → sensör okunamadı; güvenli tarafı seç.
-    return False
+    # M42 pini YAZAR, okumaz. Okuma komutu firmware'e bağlı olduğu için ayardan
+    # gelir: Marlin ``M43 P{pin}`` (PINS_DEBUGGING derlenmiş olmalı), Klipper
+    # ``QUERY_BUTTON BUTTON=vacuum``.
+    lines = self.driver.send(settings.vacuum_sensor_query.format(pin=pin))
+    state = parse_sensor_state(" ".join(lines))
+    if state is None:
+      # Okunamayan sensörü "taş yok" saymak her taşı düşürtür; sebebi söyle.
+      raise MarlinError(
+          "Vakum sensörü okunamadı: "
+          f"{settings.vacuum_sensor_query.format(pin=pin)!r} cevabı {lines!r}"
+      )
+    return state != settings.vacuum_sensor_inverted
 
   def dwell(self, seconds: float) -> None:
     self.driver.send(f"G4 S{seconds:.3f}")
@@ -151,8 +169,10 @@ class MotionController:
     return x, y, z, c
 
   def emergency_stop(self) -> None:
-    try:
-      self.vacuum_off()
-    except Exception:
-      pass
-    self.driver.send("M410")
+    """Hareketi hemen kes. ``ok`` beklemez, kuyruktaki hareketi beklemez.
+
+    Önce M410, sonra M107. ``vacuum_off()`` kullanılmaz: içindeki M400 hareketin
+    bitmesini bekler. Marlin'de M410'un kuyruğu atlaması için EMERGENCY_PARSER
+    açık olmalıdır. Konum artık güvenilmez; yeni hareketten önce home() şart.
+    """
+    self.driver.emergency("M410", "M107")

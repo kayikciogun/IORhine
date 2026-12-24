@@ -12,6 +12,13 @@ interface Props {
   onRefresh: () => void;
 }
 
+const BOARD_CORNERS = [
+  ['robot_top_left', 'Sol-üst köşe'],
+  ['robot_top_right', 'Sağ-üst köşe'],
+  ['robot_bottom_left', 'Sol-alt köşe'],
+] as const;
+type BoardCorner = (typeof BOARD_CORNERS)[number][0];
+
 export default function CalibrationPanel({ summary, onRefresh }: Props) {
   const [fabricDx, setFabricDx] = useState('0');
   const [fabricDy, setFabricDy] = useState('0');
@@ -22,6 +29,12 @@ export default function CalibrationPanel({ summary, onRefresh }: Props) {
   const [chessCols, setChessCols] = useState('9');
   const [chessRows, setChessRows] = useState('6');
   const [squareMm, setSquareMm] = useState('20');
+  const [boardMm, setBoardMm] = useState('0');
+  const [boardPoints, setBoardPoints] = useState<Record<BoardCorner, [string, string]>>({
+    robot_top_left: ['', ''],
+    robot_top_right: ['', ''],
+    robot_bottom_left: ['', ''],
+  });
   const [msg, setMsg] = useState<string | null>(null);
   const [homoLoading, setHomoLoading] = useState(false);
 
@@ -49,19 +62,34 @@ export default function CalibrationPanel({ summary, onRefresh }: Props) {
   }
 
   async function calibrateHomography() {
-    setHomoLoading(true);
     setMsg(null);
+    const points: Partial<Record<BoardCorner, [number, number]>> = {};
+    for (const [key, label] of BOARD_CORNERS) {
+      const [x, y] = boardPoints[key].map((v) => (v.trim() ? Number(v.replace(',', '.')) : NaN));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        setMsg(`${label} için robot X ve Y değerini girin`);
+        return;
+      }
+      points[key] = [x, y];
+    }
+    setHomoLoading(true);
     try {
       const data = await post('/api/calibration/homography', {
         chessboard_cols: parseInt(chessCols, 10),
         chessboard_rows: parseInt(chessRows, 10),
-        square_size_mm: parseFloat(squareMm),
+        square_size_mm: Number(squareMm.replace(',', '.')),
+        board_mm: Number(boardMm.replace(',', '.')) || 0,
+        ...points,
       });
       const err = (data as { reprojection_error_mm?: number }).reprojection_error_mm;
+      const hidden = (data as { tray_hidden_mm?: number }).tray_hidden_mm ?? 0;
       setMsg(
-        err != null
-          ? `Homography kaydedildi (ortalama hata: ${err.toFixed(3)} mm)`
-          : 'Homography kaydedildi',
+        (err != null
+          ? `Kamera konumu kaydedildi (ortalama hata: ${err.toFixed(3)} mm)`
+          : 'Kamera konumu kaydedildi') +
+          (hidden > 2
+            ? `. Dikkat: kamera tepsinin kenarından ${hidden} mm göremiyor; uzun kenarını tepsinin uzununa çevirin`
+            : ''),
       );
     } catch (e) {
       setMsg(String(e));
@@ -75,34 +103,34 @@ export default function CalibrationPanel({ summary, onRefresh }: Props) {
       {summary && (
         <ul className="text-muted-foreground space-y-0.5">
           <li>Yapışkan ızgarası: {summary.glue_sheet ? '✓' : '—'}</li>
-          <li>Kumaş offset: {summary.fabric_offset ? '✓' : '—'}</li>
-          <li>Homography (vision pick): {summary.homography ? '✓' : '—'}</li>
+          <li>Kumaş yeri: {summary.fabric_offset ? '✓' : '—'}</li>
+          <li>Kamera konumu: {summary.homography ? '✓' : '—'}</li>
         </ul>
       )}
 
-      <p className="text-[10px] text-muted-foreground leading-snug">
-        Pick her zaman vision (konveyör + kamera). CSV satır i → yapışkan karo i → kumaş.
-        Jog ile yapışkan ızgarasının sol-alt köşesini origin olarak kaydedin.
+      <p className="text-xs text-muted-foreground leading-snug">
+        Taşın yeri her zaman kamerayla bulunur. Yapışkan ızgarası yalnız eski, yapışkan levhalı makinede kullanılır:
+        sol alt köşesini başlangıç olarak kaydedin.
       </p>
 
-      <p className="text-[10px] font-medium text-foreground/80">Yapışkan ızgarası (1→2→3…)</p>
+      <p className="text-xs font-medium text-foreground/80">Yapışkan ızgarası (1→2→3…)</p>
       <div className="grid grid-cols-3 gap-2">
         <div>
-          <Label className="text-[10px]">Glue origin X</Label>
-          <Input className="h-7 text-xs" value={glueOx} onChange={(e) => setGlueOx(e.target.value)} />
+          <Label className="text-xs">Başlangıç X</Label>
+          <Input className="h-8 text-xs" value={glueOx} onChange={(e) => setGlueOx(e.target.value)} />
         </div>
         <div>
-          <Label className="text-[10px]">Glue origin Y</Label>
-          <Input className="h-7 text-xs" value={glueOy} onChange={(e) => setGlueOy(e.target.value)} />
+          <Label className="text-xs">Başlangıç Y</Label>
+          <Input className="h-8 text-xs" value={glueOy} onChange={(e) => setGlueOy(e.target.value)} />
         </div>
         <div>
-          <Label className="text-[10px]">Glue Z</Label>
-          <Input className="h-7 text-xs" value={glueZ} onChange={(e) => setGlueZ(e.target.value)} />
+          <Label className="text-xs">Yükseklik Z</Label>
+          <Input className="h-8 text-xs" value={glueZ} onChange={(e) => setGlueZ(e.target.value)} />
         </div>
         <div>
-          <Label className="text-[10px]">Cell size (mm)</Label>
+          <Label className="text-xs">Karo boyu (mm)</Label>
           <Input
-            className="h-7 text-xs"
+            className="h-8 text-xs"
             type="number"
             value={glueCellSize}
             onChange={(e) => setGlueCellSize(e.target.value)}
@@ -111,7 +139,7 @@ export default function CalibrationPanel({ summary, onRefresh }: Props) {
       </div>
       <Button
         size="sm"
-        className="h-7 text-[10px] w-full"
+        className="h-8 text-xs w-full"
         onClick={() =>
           post('/api/calibration/glue_sheet', {
             origin_x: parseFloat(glueOx),
@@ -126,58 +154,96 @@ export default function CalibrationPanel({ summary, onRefresh }: Props) {
         Yapışkan ızgarası kaydet
       </Button>
 
-      <p className="text-[10px] font-medium text-foreground/80">Kumaş</p>
+      <p className="text-xs font-medium text-foreground/80">Kumaş</p>
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <Label className="text-[10px]">Fabric dx</Label>
-          <Input className="h-7 text-xs" value={fabricDx} onChange={(e) => setFabricDx(e.target.value)} />
+          <Label className="text-xs">Sağa (mm)</Label>
+          <Input className="h-8 text-xs" value={fabricDx} onChange={(e) => setFabricDx(e.target.value)} />
         </div>
         <div>
-          <Label className="text-[10px]">Fabric dy</Label>
-          <Input className="h-7 text-xs" value={fabricDy} onChange={(e) => setFabricDy(e.target.value)} />
+          <Label className="text-xs">Arkaya (mm)</Label>
+          <Input className="h-8 text-xs" value={fabricDy} onChange={(e) => setFabricDy(e.target.value)} />
         </div>
       </div>
       <Button
         size="sm"
-        className="h-7 text-[10px] w-full"
+        className="h-8 text-xs w-full"
         onClick={() =>
           post('/api/calibration/fabric', {
             dx: parseFloat(fabricDx),
             dy: parseFloat(fabricDy),
           })
-            .then(() => setMsg('Kumaş offset kaydedildi'))
+            .then(() => setMsg('Kumaş yeri kaydedildi'))
             .catch((e) => setMsg(String(e)))
         }
       >
-        Kumaş offset kaydet
+        Kumaş yeri kaydet
       </Button>
 
-      <p className="text-[10px] font-medium text-foreground/80">Vision (homography)</p>
+      <p className="text-xs font-medium text-foreground/80">Kamera konumu (tepsi)</p>
       <div className="grid grid-cols-3 gap-2">
         <div>
-          <Label className="text-[10px]">İç köşe (sütun)</Label>
-          <Input className="h-7 text-xs" value={chessCols} onChange={(e) => setChessCols(e.target.value)} />
+          <Label className="text-xs">İç köşe (sütun)</Label>
+          <Input className="h-8 text-xs" value={chessCols} onChange={(e) => setChessCols(e.target.value)} />
         </div>
         <div>
-          <Label className="text-[10px]">İç köşe (satır)</Label>
-          <Input className="h-7 text-xs" value={chessRows} onChange={(e) => setChessRows(e.target.value)} />
+          <Label className="text-xs">İç köşe (satır)</Label>
+          <Input className="h-8 text-xs" value={chessRows} onChange={(e) => setChessRows(e.target.value)} />
         </div>
         <div>
-          <Label className="text-[10px]">Kare (mm)</Label>
-          <Input className="h-7 text-xs" value={squareMm} onChange={(e) => setSquareMm(e.target.value)} />
+          <Label className="text-xs">Kare (mm)</Label>
+          <Input className="h-8 text-xs" value={squareMm} onChange={(e) => setSquareMm(e.target.value)} />
+        </div>
+        <div className="col-span-3">
+          <Label className="text-xs">Tahtanın kalınlığı (mm)</Label>
+          <Input
+            className="h-8 text-xs"
+            inputMode="decimal"
+            value={boardMm}
+            onChange={(e) => setBoardMm(e.target.value)}
+          />
+          <p className="mt-1 text-xs text-muted-foreground">
+            Tepsi tabanından tahtanın üst yüzüne kadar. Taşın yeri buna göre düzeltilir.
+          </p>
         </div>
       </div>
+      <p className="text-xs text-muted-foreground leading-snug">
+        Nozülü jog ile tahtanın üç iç köşesine götürüp okunan robot X / Y değerlerini (mm) yazın.
+        Köşe adları kamera görüntüsüne göredir. Sonra kafayı kameranın önünden çekin.
+      </p>
+      {BOARD_CORNERS.map(([key, label]) => (
+        <div key={key} className="grid grid-cols-3 gap-2 items-center">
+          <Label className="text-xs">{label}</Label>
+          {([0, 1] as const).map((axis) => (
+            <Input
+              key={axis}
+              className="h-8 text-xs"
+              inputMode="decimal"
+              placeholder={axis === 0 ? 'X' : 'Y'}
+              aria-label={`${label} robot ${axis === 0 ? 'X' : 'Y'}`}
+              value={boardPoints[key][axis]}
+              onChange={(e) => {
+                const v = e.target.value;
+                setBoardPoints((prev) => ({
+                  ...prev,
+                  [key]: axis === 0 ? [v, prev[key][1]] : [prev[key][0], v],
+                }));
+              }}
+            />
+          ))}
+        </div>
+      ))}
       <Button
         size="sm"
         variant="secondary"
-        className="h-7 text-[10px] w-full"
+        className="h-8 text-xs w-full"
         disabled={homoLoading}
         onClick={calibrateHomography}
       >
-        {homoLoading ? 'Kalibre ediliyor…' : 'Homography kalibre et'}
+        {homoLoading ? 'Kalibre ediliyor…' : 'Kamera konumunu hesapla'}
       </Button>
 
-      {msg && <p className="text-[10px] text-muted-foreground">{msg}</p>}
+      {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
     </div>
   );
 }

@@ -124,8 +124,8 @@ async def test_start_only_in_ready_phase(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_stop_deadlock_guard():
-    """stop() 5 sn içinde bitmeyen task'ı iptal eder."""
+async def test_stop_deadlock_guard(monkeypatch):
+    """stop() stop_timeout_s içinde bitmeyen task'ı iptal eder."""
     runner = _make_runner(rows=[_row(0)])
     runner.ctx.state.phase = JobPhase.READY
 
@@ -134,11 +134,11 @@ async def test_stop_deadlock_guard():
 
     runner._task = asyncio.create_task(_hanging())
     runner.ctx.state.phase = JobPhase.RUNNING
-    # Stop 5s timeout içinde iptal etmeli
+    monkeypatch.setattr(settings, "stop_timeout_s", 0.3)
     t0 = asyncio.get_event_loop().time()
     await runner.stop()
     elapsed = asyncio.get_event_loop().time() - t0
-    assert elapsed < 7.0, f"stop() took {elapsed:.2f}s; expected < 7s"
+    assert elapsed < 2.0, f"stop() took {elapsed:.2f}s; expected < 2s"
     assert runner._task is None or runner._task.done()
 
 
@@ -230,13 +230,10 @@ async def test_glue_sheet_exhausted_resume_requires_reset(monkeypatch):
     # İlk satırda next_cell → cursor=1; ikinci satırda exhausted.
 
     async def _auto_resume():
-        """İkinci satıra gelmeden hemen önce resume set et — eski kod sonsuz
-        döngüde, yeni kod reset yoksa ERROR'a geçer."""
-        # İlk satırın glue_cell event'i yayınlanır yayınlanlanmaz resume et
-        # (yani henüz levha tüketilmeden).
-        await asyncio.sleep(0.05)
-        runner.ctx.pause_event.set()
-        # Ancak reset yok → ikinci satırda hâlâ exhausted fırlatır.
+        """Levha bitip iş duraklayınca reset yapmadan resume et."""
+        while runner.ctx.state.phase != JobPhase.PAUSED:
+            await asyncio.sleep(0.01)
+        await runner.resume()
 
     resume_task = asyncio.create_task(_auto_resume())
     try:

@@ -86,6 +86,12 @@ async def _teardown_running_motion() -> None:
     if runner is not None:
         task = getattr(runner, "_task", None)
         if task is not None and not task.done():
+            # Thread'de süren hareket task.cancel() ile durmaz; önce sürücüyü durdur.
+            if services.motion is not None:
+                try:
+                    await asyncio.to_thread(services.motion.emergency_stop)
+                except Exception:
+                    pass
             task.cancel()
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=5.0)

@@ -598,8 +598,31 @@ def get_ai_model():
     global _worker_started
     if not _worker_started:
         _worker_started = True
-        threading.Thread(target=_ai_worker_thread, daemon=True).start()
+        if _yolo_mode():
+            threading.Thread(target=_yolo_worker_thread, daemon=True).start()
+        else:
+            # Durumu thread başlamadan işaretle: aynı istekteki çağıran "loading" görsün,
+            # "uninitialized" sanıp yeniden denemesin.
+            _set_ai_status("loading")
+            threading.Thread(target=_ai_worker_thread, daemon=True).start()
     return _model, _tokenizer, _model_args
+
+
+def _yolo_mode() -> bool:
+    try:
+        from app.config.settings import load_settings
+
+        return load_settings().detector == "yolo"
+    except Exception:
+        return False
+
+
+def _yolo_worker_thread() -> None:
+    """Falcon yerine YOLO detektörü yükle; durum alanı UI'nin "hazır" bilgisini besler."""
+    _set_ai_status("loading")
+    from app.vision import yolo_detect
+
+    _set_ai_status("ready" if yolo_detect.preload() else "error")
 
 
 def ai_status() -> str:

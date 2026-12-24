@@ -24,7 +24,12 @@ RUN pip install --no-cache-dir \
     "pydantic-settings>=2.6.0" \
     "python-multipart>=0.0.12" \
     "websockets>=13.0" \
-    "ezdxf>=1.3.0"
+    "ezdxf>=1.3.0" \
+    "onnxruntime>=1.20.1"
+# YOLO detektörü. CPU torch: imaj CUDA paketleri (birkaç GB) olmadan kurulur.
+RUN pip install --no-cache-dir \
+    --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+    && pip install --no-cache-dir "ultralytics>=8.3.0"
 
 
 # ── Runtime stage ───────────────────────────────────────────────────────
@@ -45,7 +50,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Builder'dan site-packages kopyala
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
-COPY --from=builder /usr/local/bin/uvicorn /usr/local/bin/uvicorn 2>/dev/null || true
+COPY --from=builder /usr/local/bin/uvicorn /usr/local/bin/uvicorn
 
 # Uygulama kodu (yalnızca runtime için gereken klasörler)
 COPY --chown=iorhine:iorhine pyproject.toml ./
@@ -55,7 +60,10 @@ COPY --chown=iorhine:iorhine calibration ./calibration
 # Calibration dizini yazılabilir olmalı (runtime'da glue_sheet_state.json vb. yazılır)
 RUN chown -R iorhine:iorhine /app
 
-ENV PYTHONUNBUFFERED=1 \
+# Ultralytics ayar/önbellek dizini: kullanıcının home'u yok.
+ENV YOLO_CONFIG_DIR=/tmp \
+    MPLCONFIGDIR=/tmp \
+    PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     IO_CAM_CALIBRATION_DIR=/app/calibration \
     PATH="/home/iorhine/.local/bin:${PATH}"
@@ -64,9 +72,9 @@ USER iorhine
 
 EXPOSE 8000
 
-# Sağlık kontrolü: container ayağa kalktıktan 5 sn sonra /healthz'i yokla
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+# Sağlık kontrolü: container ayağa kalktıktan 30 sn sonra /health'i yokla
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request,sys; \
-sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status==200 else 1)"
+sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status==200 else 1)"
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

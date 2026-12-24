@@ -5,6 +5,7 @@ import React, {
   useCallback, useMemo, ReactNode,
 } from 'react';
 import type { StoneType, PickPlaceConfig } from '../types/pickplace';
+import type { Point2D } from '@/Utils/contourAngle';
 import { loadPickPlaceSnapshot, savePickPlaceSnapshot } from '@/lib/appSessionStore';
 
 interface PickPlaceContextType {
@@ -19,6 +20,12 @@ interface PickPlaceContextType {
   assignContoursToType: (stoneTypeId: string, contourIds: string[]) => void;
   unassignContours: (contourIds: string[]) => void;
   reorderStoneTypes: (startIndex: number, endIndex: number) => void;
+  /** Kumaşın dış çizgisini oluşturan DXF çizgileri; boşsa kumaş seçilmemiştir. */
+  fabricContourIds: string[];
+  setFabricContourIds: (contourIds: string[]) => void;
+  /** Lazerin sırayla göstereceği 2-3 nokta; boşsa makine kumaşın köşelerini kullanır. */
+  fabricRefs: Point2D[];
+  setFabricRefs: (refs: Point2D[]) => void;
 }
 
 const defaultPickPlaceConfig: PickPlaceConfig = {
@@ -70,6 +77,8 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [stoneTypes, setStoneTypes] = useState<StoneType[]>([]);
   const [activeStoneTypeId, setActiveStoneTypeId] = useState<string | null>(null);
   const [pickPlaceConfig, setPickPlaceConfig] = useState<PickPlaceConfig>(defaultPickPlaceConfig);
+  const [fabricContourIds, setFabricIds] = useState<string[]>([]);
+  const [fabricRefs, setFabricRefs] = useState<Point2D[]>([]);
   const pickPlaceStorageReadyRef = useRef(false);
 
   useEffect(() => {
@@ -81,6 +90,12 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
           : [],
       );
       setActiveStoneTypeId(snap.activeStoneTypeId ?? null);
+      if (Array.isArray(snap.fabricContourIds)) {
+        setFabricIds(snap.fabricContourIds.filter((id): id is string => typeof id === 'string'));
+      }
+      if (Array.isArray(snap.fabricRefs)) {
+        setFabricRefs(snap.fabricRefs.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)));
+      }
       const raw = snap.pickPlaceConfig as Partial<PickPlaceConfig>;
       const merged: PickPlaceConfig = { ...defaultPickPlaceConfig, ...raw };
       setPickPlaceConfig(sanitizePickPlaceConfig(merged));
@@ -91,10 +106,10 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   useEffect(() => {
     if (!pickPlaceStorageReadyRef.current) return;
     const t = window.setTimeout(() => {
-      savePickPlaceSnapshot({ stoneTypes, pickPlaceConfig, activeStoneTypeId });
+      savePickPlaceSnapshot({ stoneTypes, pickPlaceConfig, activeStoneTypeId, fabricContourIds, fabricRefs });
     }, 450);
     return () => window.clearTimeout(t);
-  }, [stoneTypes, pickPlaceConfig, activeStoneTypeId]);
+  }, [stoneTypes, pickPlaceConfig, activeStoneTypeId, fabricContourIds, fabricRefs]);
 
   const addStoneType = useCallback((stoneType: StoneType) => {
     setStoneTypes(prev => [...prev, stoneType]);
@@ -121,6 +136,8 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       }
       return { ...st, contourIds: st.contourIds.filter(id => !contourIds.includes(id)) };
     }));
+    // Taş yapılan çizgi kumaş kenarı olamaz: kumaş yeniden seçilsin.
+    setFabricIds(prev => (prev.some(id => contourIds.includes(id)) ? [] : prev));
   }, []);
 
   const unassignContours = useCallback((contourIds: string[]) => {
@@ -129,6 +146,12 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       contourIds: st.contourIds.filter(id => !contourIds.includes(id))
     })));
   }, []);
+
+  const setFabricContourIds = useCallback((contourIds: string[]) => {
+    setFabricIds(contourIds);
+    if (!contourIds.length) setFabricRefs([]);
+    if (contourIds.length) unassignContours(contourIds);
+  }, [unassignContours]);
 
   const reorderStoneTypes = useCallback((startIndex: number, endIndex: number) => {
     setStoneTypes(prev => {
@@ -151,6 +174,10 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     assignContoursToType,
     unassignContours,
     reorderStoneTypes,
+    fabricContourIds,
+    setFabricContourIds,
+    fabricRefs,
+    setFabricRefs,
   }), [
     stoneTypes,
     activeStoneTypeId,
@@ -162,6 +189,9 @@ export const PickPlaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     assignContoursToType,
     unassignContours,
     reorderStoneTypes,
+    fabricContourIds,
+    setFabricContourIds,
+    fabricRefs,
   ]);
 
   return (

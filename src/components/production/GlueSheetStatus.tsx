@@ -142,7 +142,7 @@ export default function GlueSheetStatusPanel({
     return (
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">
-          Runtime kapalı — <code className="text-[10px]">./scripts/start.sh</code> ile başlatın.
+          Makine servisi kapalı: <code className="text-xs">./scripts/start.sh</code> ile başlatın.
         </p>
         {localSnap && (
           <GlueStripMini
@@ -167,8 +167,8 @@ export default function GlueSheetStatusPanel({
       <div className="space-y-2">
         <p className="text-xs text-destructive">
           {error}
-          <span className="block text-[10px] text-muted-foreground mt-0.5">
-            Planlamada «Üret» + «5. Makineye gönder» yapın.
+          <span className="block text-xs text-muted-foreground mt-0.5">
+            Tasarım ekranından makineye gönderin.
           </span>
         </p>
         {localSnap && (
@@ -189,7 +189,7 @@ export default function GlueSheetStatusPanel({
     return (
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground">
-          Henüz yapışkan levha yok. Planlamada «Üret» + «5. Makineye gönder» kullanın.
+          Henüz yapışkan levha yok. Tasarım ekranından makineye gönderin.
         </p>
         {localSnap && (
           <GlueStripMini
@@ -216,8 +216,8 @@ export default function GlueSheetStatusPanel({
             ({status.cols}×{status.rows}, {localSnap?.config.cellSize ?? 20} mm)
           </span>
         </span>
-        <Button size="sm" variant="outline" className="h-7 text-[10px]" onClick={onReset}>
-          Levha sıfırla
+        <Button size="sm" variant="outline" className="h-8 text-xs" onClick={onReset}>
+          Sayacı sıfırla
         </Button>
       </div>
 
@@ -244,8 +244,8 @@ export default function GlueSheetStatusPanel({
         </div>
       )}
 
-      <p className="text-[10px] text-muted-foreground">
-        CSV satırı ve yapışkan karo aynı sırada ilerler. Aktif sıra: {Math.min(activeIndex + 1, status.total)} / {status.total}
+      <p className="text-xs text-muted-foreground">
+        Sıradaki damla: {Math.min(activeIndex + 1, status.total)} / {status.total}
       </p>
     </div>
   );

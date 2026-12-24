@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -8,6 +10,7 @@ from app.services import services
 from app.vision.calibration import (
     HomographyCalibrationError,
     calibrate_homography_from_frame,
+    hidden_mm,
     save_fabric_offset,
     save_homography,
 )
@@ -33,6 +36,12 @@ class HomographyCalibBody(BaseModel):
     chessboard_cols: int = Field(default=9, ge=3, le=30)
     chessboard_rows: int = Field(default=6, ge=3, le=30)
     square_size_mm: float = Field(default=25.0, gt=0)
+    # Nozülle gidilip okunan robot XY; köşe adları kamera görüntüsüne göredir.
+    robot_top_left: tuple[float, float]
+    robot_top_right: tuple[float, float]
+    robot_bottom_left: tuple[float, float]
+    # Tahtanın üst yüzü tepsi tabanından bu kadar yüksekte.
+    board_mm: float = Field(default=0.0, ge=0, le=50)
 
 
 @router.get("/calibration")
@@ -48,18 +57,21 @@ async def calibrate_homography(body: HomographyCalibBody):
     if not services.camera:
         raise HTTPException(status_code=503, detail="Kamera başlatılamadı")
     try:
-        services.camera.open()
-        frame = services.camera.capture()
+        await asyncio.to_thread(services.camera.open)
+        frame = await asyncio.to_thread(services.camera.capture_ready)
         H, reproj_err = calibrate_homography_from_frame(
             frame,
             body.chessboard_cols,
             body.chessboard_rows,
             body.square_size_mm,
+            (body.robot_top_left, body.robot_top_right, body.robot_bottom_left),
         )
-        save_homography(settings.calibration_dir, H)
+        save_homography(settings.calibration_dir, H, frame.shape, body.board_mm)
+        hidden = hidden_mm(H, frame.shape, settings.kl_tray) if settings.firmware == "klipper" else 0.0
         return {
             "ok": True,
             "reprojection_error_mm": reproj_err,
+            "tray_hidden_mm": round(hidden, 1),
             "chessboard_cols": body.chessboard_cols,
             "chessboard_rows": body.chessboard_rows,
             "square_size_mm": body.square_size_mm,
@@ -100,7 +112,8 @@ async def glue_sheet_from_planning(body: GlueSheetBody):
     """Planlama şablonundan yapışkan levha geometrisini runtime'a yazar."""
     _write_glue_sheet_config(body)
     glue = services.ensure_glue()
-    glue.reset()
+    if settings.firmware != "klipper":  # şırıngadaki damla sayısı planla değişmez
+        glue.reset()
     return {"ok": True, "status": glue.status()}
 
 

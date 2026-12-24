@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { StoneType, PickPlaceConfig } from '@/types/pickplace';
 import { DxfWriter } from '@/Utils/dxfWriter';
 import { Path, pathToCavalierPolyline, convertVertexesToPath } from '@/Utils/offsetUtils';
-import { calcAngleFromSceneObject } from '@/Utils/contourAngle';
+import { collectStones } from '@/lib/stoneShape';
 
 export interface StripCell {
   x: number;
@@ -50,7 +50,8 @@ export function generateStripData(
   });
 
   for (const st of stoneTypes) {
-    for (const handle of st.contourIds) {
+    for (const stone of collectStones(scene, st.contourIds)) {
+      const handle = stone.ids[0];
       const targetObj = handleIndex.get(handle) ?? null;
       if (!targetObj) continue;
 
@@ -63,7 +64,11 @@ export function generateStripData(
 
       if (!type || !data) continue;
 
-      if (type === 'LINE') {
+      if (stone.ids.length > 1) {
+        // Parçalı çizilmiş tek taş: bütün parçaların noktaları
+        stone.points.forEach((p) => vertexes.push([p.x, p.y, 0]));
+        isClosed = false;
+      } else if (type === 'LINE') {
         const lineGeometryPoints = extractLineGeometryPoints(tObj);
         // LWPOLYLINE içindeki bulge'lı yaylar dxfSceneBuilder'da type=LINE,
         // data.isBulge=true olarak gelir; gerçek eğri noktaları Line2 geometry'dedir.
@@ -165,7 +170,7 @@ export function generateStripData(
       const cellX = config.stripOriginX + col * pitch + config.cellSize / 2;
       const cellY = config.stripOriginY + row * pitch + config.cellSize / 2;
 
-      const targetAngle = calcAngleFromSceneObject(targetObj);
+      const targetAngle = stone.shape.angle;
 
       cells.push({
         x: cellX,

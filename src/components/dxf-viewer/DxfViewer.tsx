@@ -21,6 +21,33 @@ import { debug } from '@/Utils/debug';
 import { saveDxfBlob, clearDxfBlob } from '@/lib/appSessionStore';
 const DEBUG_VIEWER = typeof window !== 'undefined' && (localStorage.getItem('DEBUG_DXF') === '1' || localStorage.getItem('DEBUG_DXF_VIEWER') === '1');
 
+/** Kumaş dış çizgisinin ekrandaki rengi (taş renklerinden ayrı). */
+const FABRIC_COLOR = 0x14b8a6;
+
+/** Ekranda sabit boyda, tıklamayı engellemeyen numaralı kırmızı işaret. */
+function createRefMark(x: number, y: number, label: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#e11d2e';
+  c.beginPath();
+  c.arc(32, 32, 30, 0, 2 * Math.PI);
+  c.fill();
+  c.fillStyle = '#fff';
+  c.font = 'bold 40px sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(label, 32, 35);
+  const mark = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), sizeAttenuation: false, depthTest: false }),
+  );
+  mark.scale.setScalar(0.04);
+  mark.position.set(x, y, 0.1);
+  mark.renderOrder = 10;
+  mark.raycast = () => {};
+  return mark;
+}
+
 interface DxfViewerProps {
   className?: string;
   hideControls?: boolean;
@@ -29,6 +56,8 @@ interface DxfViewerProps {
   onError?: (error: string) => void;
   initialFile?: File | null;
   isPickPlaceMode?: boolean;
+  /** Seçilen çizginin ölçü kartı; tasarım ekranında istenince açılır, çizimi örtmesin. */
+  showMeasure?: boolean;
   activeStoneTypeId?: string | null;
 }
 
@@ -46,9 +75,9 @@ interface ViewerState {
 
 // Camera controls interface removed - not needed anymore
 
-const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = false, onClose, onFileLoad, onError, initialFile, isPickPlaceMode = false, activeStoneTypeId = null }) => {
+const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = false, onClose, onFileLoad, onError, initialFile, isPickPlaceMode = false, showMeasure = !isPickPlaceMode, activeStoneTypeId = null }) => {
   const { selectedDxfFile, setSelectedDxfFile, setParsedDxf, setMainGroup, mainGroup, modelTransform, setModelTransform, setDxfScene } = useDxf();
-  const { stoneTypes } = usePickPlace();
+  const { stoneTypes, fabricContourIds, fabricRefs } = usePickPlace();
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -265,7 +294,10 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
           obj.userData.pickPlaceBaseColor = material.color ? material.color.getHex() : 0xffffff;
         }
 
-        const targetColorHex = assignedStone ? new THREE.Color(assignedStone.color).getHex() : obj.userData.pickPlaceBaseColor;
+        const isFabric = fabricContourIds.includes(handle);
+        const targetColorHex = assignedStone
+          ? new THREE.Color(assignedStone.color).getHex()
+          : isFabric ? FABRIC_COLOR : obj.userData.pickPlaceBaseColor;
         
         const isDimmed = activeStoneTypeId && (!assignedStone || assignedStone.id !== activeStoneTypeId);
         const isHighlighted = activeStoneTypeId && assignedStone && assignedStone.id === activeStoneTypeId;
@@ -273,7 +305,7 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
         // Object.userData'ye özel rengi kaydet. useViewerInteractions.ts bu alanı okuyup uygulayacak
         obj.userData.pickPlaceColor = targetColorHex;
         obj.userData.pickPlaceOpacity = isDimmed ? 0.2 : 1.0;
-        obj.userData.pickPlaceLinewidth = isHighlighted ? 6 : 3;
+        obj.userData.pickPlaceLinewidth = isHighlighted || isFabric ? 6 : 3;
         
         if (!selectedObjectsSet.has(obj)) {
           // P2-B18: window.__forceRestoreMaterial hack'i kaldırıldı —
@@ -286,7 +318,21 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
         }
       }
     });
-  }, [stoneTypes, isPickPlaceMode, mainGroup, selectedObjectsSet, activeStoneTypeId]);
+  }, [stoneTypes, fabricContourIds, isPickPlaceMode, mainGroup, selectedObjectsSet, activeStoneTypeId]);
+
+  // Lazer referansları: gösterilme sırasıyla numaralı işaretler
+  useEffect(() => {
+    if (!isPickPlaceMode || !mainGroup || !fabricRefs.length) return;
+    const marks = fabricRefs.map((p, i) => createRefMark(p.x, p.y, String(i + 1)));
+    marks.forEach((m) => mainGroup.add(m));
+    return () => {
+      marks.forEach((m) => {
+        mainGroup.remove(m);
+        m.material.map?.dispose();
+        m.material.dispose();
+      });
+    };
+  }, [fabricRefs, isPickPlaceMode, mainGroup]);
 
   // Handle geometry info card close
   const handleGeometryInfoClose = useCallback(() => {
@@ -346,7 +392,7 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
 
     // Scene
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000000); // Black background
+    scene.background = new THREE.Color(0x0b0d10);
     sceneRef.current = scene;
     setDxfScene(scene);
 
@@ -1575,12 +1621,11 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
   // Controls update effect removed - not needed anymore
 
   return (
-    <div className={`dxf-viewer relative w-full h-full min-h-[600px] ${className || ''}`}>
+    <div className={`dxf-viewer relative w-full h-full ${className || ''}`}>
       {/* Three.js Viewer Container - Full Screen */}
       <div
         ref={mountRef}
-        className="absolute inset-0 w-full h-full bg-[#111827]"
-        style={{ minHeight: '600px' }}
+        className="absolute inset-0 w-full h-full bg-background"
       />
 
       {/* Top Right Controls - Close & Rotate */}
@@ -1669,7 +1714,7 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
       )}
 
       {/* Seçim özeti — sağ alt */}
-      {!hideControls && (viewerState.stats || viewerState.loaded3DObject) && (
+      {!hideControls && !isPickPlaceMode && (viewerState.stats || viewerState.loaded3DObject) && (
         <div className="absolute bottom-4 right-4 z-10 max-w-[min(280px,calc(100%-1.5rem))] pointer-events-none">
           <div
             className="pointer-events-auto rounded-2xl border border-white/15 bg-zinc-950/75 px-3.5 py-3 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl ring-1 ring-white/[0.06]"
@@ -1787,7 +1832,7 @@ const DxfViewerContent: React.FC<DxfViewerProps> = ({ className, hideControls = 
       {/* Geometry Info Card - Left Side */}
       <GeometryInfoCard
         geometryInfo={geometryInfo}
-        isVisible={showGeometryInfo}
+        isVisible={showGeometryInfo && showMeasure}
         onClose={handleGeometryInfoClose}
       />
     </div>

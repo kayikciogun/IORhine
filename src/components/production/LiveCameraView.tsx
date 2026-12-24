@@ -157,33 +157,33 @@ export default function LiveCameraView({
     >
       {!fill && (
       <div className="absolute top-1.5 left-1.5 right-1.5 z-10 flex flex-wrap items-center gap-1.5">
-        <Badge variant={connected ? 'default' : 'secondary'} className="gap-1 text-[9px] h-5 px-1.5">
+        <Badge variant={connected ? 'default' : 'secondary'} className="gap-1 text-xs h-5 px-1.5">
           {connected ? <Wifi className="w-2.5 h-2.5" /> : <WifiOff className="w-2.5 h-2.5" />}
           {connected ? 'Canlı' : 'Bağlanıyor…'}
         </Badge>
         {fps != null && (
-          <Badge variant="outline" className="text-[9px] h-5 px-1.5 bg-black/50 text-white border-white/20">
+          <Badge variant="outline" className="text-xs h-5 px-1.5 bg-black/50 text-white border-white/20">
             {fps.toFixed(0)} FPS
           </Badge>
         )}
-        <Badge variant="outline" className="text-[9px] h-5 px-1.5 bg-black/50 text-white border-white/20 ml-auto">
+        <Badge variant="outline" className="text-xs h-5 px-1.5 bg-black/50 text-white border-white/20 ml-auto">
           {stones.length} nesne
         </Badge>
       </div>
       )}
 
       {camError && (
-        <div className="absolute bottom-1.5 left-1.5 right-1.5 z-10 text-[9px] text-amber-200 bg-black/70 rounded px-1.5 py-0.5">
+        <div className="absolute bottom-1.5 left-1.5 right-1.5 z-10 text-xs text-amber-200 bg-black/70 rounded px-1.5 py-0.5">
           {camError}
         </div>
       )}
 
       {src ? (
-        <img src={src} alt="Konveyör kamerası" className={frameClass} />
+        <img src={src} alt="Tepsi kamerası" className={frameClass} />
       ) : (
         <div className={`${placeholderClass} flex-col text-muted-foreground`}>
           <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin mb-1" />
-          <span className="text-[10px]">Frame bekleniyor…</span>
+          <span className="text-xs">Görüntü bekleniyor…</span>
         </div>
       )}
     </div>

@@ -14,6 +14,33 @@ class PlacementRow:
     target_angle: float
     shape_id: str
     thickness: float = 0.0
+    stone_type: str = ""
+    # Çizimden ölçülen boy ve en (mm); eski CSV'lerde 0 = bilinmiyor.
+    length: float = 0.0
+    width: float = 0.0
+    # Taş kaç derecede bir aynı görünür: 0 yuvarlak, 90 kare, 180 navet, 360 damla; None = bilinmiyor.
+    period: int | None = None
+
+    @property
+    def type_key(self) -> tuple[str, float]:
+        """Aynı hazneden alınabilen taşlar. Eski CSV'lerde türün tek izi kalınlıktır."""
+        return self.stone_type, round(self.thickness, 3)
+
+
+def _size(r: dict, key: str) -> float:
+    v = float(r.get(key) or 0)
+    if not math.isfinite(v) or v < 0:
+        raise ValueError(f"{key} must be >= 0 and finite, got {v}")
+    return v
+
+
+def _period(r: dict) -> int | None:
+    raw = r.get("period")
+    if raw in (None, ""):
+        return None
+    if int(raw) not in (0, 90, 180, 360):
+        raise ValueError(f"period must be 0, 90, 180 or 360, got {raw!r}")
+    return int(raw)
 
 
 def parse_placement_csv(text: str) -> list[PlacementRow]:
@@ -44,6 +71,10 @@ def parse_placement_csv(text: str) -> list[PlacementRow]:
                     target_angle=float(r["target_angle"]),
                     shape_id=str(r["shape_id"]).strip(),
                     thickness=thickness,
+                    stone_type=(r.get("stone_type") or "").strip(),
+                    length=_size(r, "length"),
+                    width=_size(r, "width"),
+                    period=_period(r),
                 )
             )
         except KeyError as e:

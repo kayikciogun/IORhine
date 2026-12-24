@@ -446,3 +446,162 @@ Kullanıcı kararı: kafa hafiflesin, hız artsın. SG90 yerine aynı boyutta me
 
 **Elektronik/Klipper:** Z ve şerit sürücü yuvaları boşaldı (SKIPR 5/7). İki servo `[servo z_servo]`, `[servo serit_servo]` PWM pinlerinden. Ayrı 5–6 V ≥3 A BEC şart.
 Satın alma: 1× MG90S, 1× MG996R, 2× HF0612, 1× 686ZZ, ⌀6 mil 70 mm, 2 mm pim.
+
+## Hız hedefi: 3 saniyede 1 taş (2026-12-23)
+
+Yöntem: runtime çevrimi Klipper'ın zamanlama kurallarını taklit eden gerçek zamanlı simülasyonda (`app/motion/klipper_sim.py`) koşuldu. **Gerçek makinede ölçülmedi.** 800 mm/s, 8 m/s², 2 mm taş, 0,15 s yapıştırma, 80 ms tespit.
+
+| Yerleştirme noktası (X, Y) | s/taş |
+|---|---|
+| Ön orta (295, −440) | 2,40 |
+| Merkez (295, −245) | 2,72 |
+| Arka orta (295, −40) | 3,21 |
+| Arka sağ köşe (575, −40) | 3,49 |
+
+Merkezde tek ayar değişince: yapıştırma 0,5 s → 3,07; servo yarı hızda → 3,28; 600 mm/s ve 5 m/s² → 3,21; 400 mm/s ve 3 m/s² → 4,14.
+
+- Klipper'da `M400` kullanma: 0,1 s'lik adımlarla bekler ve kuyruk boşalınca her kalkışta 0,25 s eklenir. Çevrim iki parça hâlinde, kuyruk boşalmadan gönderilir.
+- Sıradaki taşın fotoğrafı köprü tepsinin üstünden çekilince (kafa Y > −540) alınır.
+- Tork payı (4× NEMA17, 24 V, 1,2 A, hesap): Y yönünde 3,1×, en kötü çaprazda 2,2×.
+- Menfez üstü 21,5 → 19 mm; şerit motorunun soketi öne çevrildi (üstte 23,35 mm'ye çıkıyordu, taşın altı 22,2 mm'den geçiyor). Tabla motor cebi 5 mm öne büyüdü.
+- Z stroku 21,8 mm (nozul ucu 25,0 → 3,2 mm).
+
+## Taş besleme: hazne + oluk + tepsi vurucusu (2026-12-24)
+
+- Operatör bir türün taşlarını hazneye bir kerede döker (yaklaşık 220 cm³). Oluk 12° eğimli: motor durunca taş durmalı, titreyince kaymalı. Taşa özel parça yok, kapak aralığı ayarlanır.
+- Runtime her karede tepsideki taşları sayar; `IO_CAM_KL_FEED_BELOW` (15) altındaysa kafa yapışkana basarken oluğu titretir. Tür biterken fazla dökmez.
+- Ters taşlar için tepsinin altında solenoid var: her alıştan sonra bir, düz taş kalmayınca beş vuruş. Çözüm olmazsa iş durur ve taş ister.
+- CSV'ye isteğe bağlı `stone_type` sütunu eklendi. Tür değişince iş durur, `stone_load_required` olayı tür, adet ve kalınlığı söyler. Marlin yolunda karışık iş hâlâ reddedilir.
+- Tepsi kenarı 20 mm'ye çıktı. Oluk ağzının altından (x < 48, y < −702) taş alınmaz.
+- **Denenmedi:** taşın 12°'de durup durmadığı ve vuruşun taşı çevirme oranı gerçek taşla ölçülmeli.
+
+## Vida ve bağlantı denetimi (2026-12-24)
+
+Modeldeki 282 vidanın her biri mesh üzerinde ölçüldü: geçiş deliği, baş oturması, tutan diş boyu, profil kanalının dibi. Düzeltilenler:
+
+- HGH15CA arabanın dişi katalogda M4 × 5: M4 × 10 dibe dayanıyordu → **M4 × 8**.
+- 4 mm köşe bağlantılarında M5 × 10 kanalın dibine 0,1 mm kalıyordu → altına 1 mm pul.
+- Köşe motorları 3,4 mm yarıkta yarım basıyordu → M3 × 10 + geniş pul.
+- Biyel vidaları plastiğe diş açıyordu ve biyel vidanın dişinde dönüyordu → insert + pirinç burç.
+- LM6UU ve 6 mm millerin yukarı kaçışını engelleyen bir şey yoktu → rulman kapağı, kör delik, mil 79 mm.
+- Limit anahtarları bantla duruyordu → vidalı iki tutucu.
+- Arka avara burçları plastikti → alüminyum. Var olmayan M5 × 31 → M5 × 30.
+- `iocam.cfg`: X limiti solda, `position_endstop: -12`.
+
+## Isıtmalı taban ve kumaş hizalama (2026-12-24)
+
+**Taban:** 600×450×8 mm 6082 plaka, üst yüz tabladan 15 mm. 230 V 1500 W silikon ısıtıcı; 25→150 °C yaklaşık 9 dakika (hesap). Kontrplakta 620×470 pencere, 25 mm taş yünü, 6 PTFE ayak, 6 alüminyum braket. Plaka 150 °C'de X'te 1,8 mm uzar, ayak vidaları tam sıkılmaz. Kafa parçaları ASA, Z alt bloğu alüminyum, altında 1 mm ısı kalkanı. **Kafanın sıcak taban üstündeki sıcaklığı ölçülmedi.**
+
+**Kesme zinciri yazılımdan bağımsız:** acil stop → 180 °C elle kurmalı termostat → kontaktör bobini. SSR ayrı.
+
+**Tepe kamerası** (`app/vision/fabric_align.py`): dört köşedeki ArUco nişanı her karede dönüşümü yeniden kurar. Kumaştaki yuvarlak nişanlar DXF `NISAN` katmanındaki dairelerle eşlenir; kayma ve açı bulunur. Sentetik görüntüde (bozulma, eğik kamera, 4 mm oynamış direk) hata ≈0,1 mm ve 0,003°. Gerçek kamerada ölçülmedi.
+
+- Sıra: köprü çekilir → taban ısınır → kumaş ölçülür → taşlar → pişirme → ısıtıcı kapanır.
+- Yapışkan kontürü tasarım açısında kesildiği için taş önce o açıyla basar, kumaşın eğimi kadar **sonra** döner.
+- Otomatik bulunamazsa iş durur; operatör "Kumaş" sekmesinde noktaları tıklar. Eski ölçümle iş başlamaz.
+- Aynı anda iki kamera taraması Windows'ta runtime'ı çökertiyordu; taramalar sıraya alındı.
+
+## Taban 600×600 ve kamera görüş hesabı (2026-12-24)
+
+- Taban X −5…595, Y −525…75; ısıtıcı 510×560, 2000 W. Nozulun her noktaya yetişmesi için makine arkaya 70 mm uzadı: Y sınırı 81, tabla 890×1140, Y rayı 910, yan profil 1010, alt kiriş 1090.
+- Nişanlar: (−35, −495), (625, −495), (−35, 45), (625, 45). Tepe merceği z 576.
+- **Tepe kamerası** 8 MP 1/3,2 inç + **2,8 mm** mercek: 908×684 mm görür, en az pay 42 mm. 3,6 mm mercek yetmez (706×532).
+- **Tepsi kamerası** 1080p 1/2,7 inç + 3,6 mm, uzun kenar Y yönünde: 178×317 mm, en az pay 29 mm. 1/4 inç 16:9 sensör yetmez.
+- Modelde ışın izleme: tepsi tabanı (kafa Y −540 iken) ve dört taban nişanı açık; tabanın yalnız arka sol köşe ucu park etmiş ısı kalkanının altında.
+- Runtime iki kameranın da alanı sığdırıp sığdırmadığını kalibrasyonda denetler.
+- Süre (simülasyon, s/taş): ön orta 2,35; merkez 2,83; arka orta 3,54; arka sağ köşe 3,78.
+
+## Kart: MKS Monster8 V2 (2026-12-24, SKIPR'in yerine)
+
+- SKIPR stokta yok. Monster8 V2'nin 8 yuvasının 6'sı kullanılır; pinler `klipper/iocam.cfg` içinde.
+- Kartta Linux yok: Klipper için USB ile bağlı Raspberry Pi 4 ya da Linux bilgisayar gerekir. Runtime ona `socket://adres:port` ile bağlanır.
+- Pompa, valf, vurucu HE0-HE2, hazne FAN0, SSR H-BED çıkışında; ayrı MOSFET modülü gerekmez.
+- 4 × 300×300 220 V 600 W hazır silikon ped 150 °C taban için **uygun değil**: aynı ölçüdeki TWOTREES ilanı 140 °C (en çok) diyor, seçilen ilanda sınır yazmıyor. Dördü plakanın altını tamamen kapladığı için 6 taşıyıcı ayağa, toprak vidasına ve termostata yer de kalmıyor.
+
+## Karar: yapışkan şerit ve ısıtma kalktı, çift kafa geldi (2026-12-24)
+
+Taşlar metal yuvalı (montürlü). BSN yerine sıvı yapıştırıcı kullanılıyor; önceki şerit ve ısıtmalı taban bölümleri artık geçersiz.
+
+- **Kafa:** vantuzun 12 mm önünde 20° yatık 10 cc şırınga, 18G küt iğne. Kendi MG90S'i (krank 9,2, biyel 26) ve MGN7 rayı var. İğne ucu z 27,65 (yukarı) … 15,25 (aşağı).
+- **Dozaj:** kompresör → su tutucu → 0-4 bar regülatör → 3/2 valf (24 V, FAN1/PA1) → 4 mm hortum → şırınga. Damla büyüklüğü `kl_dot_s` ve basınçla ayarlanır. İğne servosu EXP1 3. uç (PE11).
+- **Çevrim:** taşı al → uçarken iğneyi alçalt → damla → 12 mm kay → taşı bas. Simülasyonda ortalama 2,55 s/taş.
+- **Temizleme:** iş başında ve 20 s beklemeden sonra deneme kartına (222, −620) 3 damla.
+- **Ayar:** uygulamada Yapışkan sekmesi (`/api/dispenser`, `calibration/dispenser.json`). Şırınga ya da iğne değişince iğne payı yeniden ölçülür.
+- **Levha:** 600×600×15 huş kontrplak, X −5…595, Y −531…69. Elle kalkar, kumaşla birlikte rafta kurur. İğne Y 69'dan geriye yetişmez.
+- En yüksek taş 4,3 mm (tepsi kenarı 20 mm, nozul en üstte 25 mm).
+- Hazne tarafında taş yalnız Y ≥ −698'den alınır: daha önde iğne oluğa değer.
+- Denenmedi: gerçek yapıştırıcıyla damla büyüklüğü, iplik çekme, iğnede kuruma, vantuzun kesimli taşı tutması.
+
+## Hava sistemi tamamen pnömatik (2026-12-24)
+
+- Elektrikli vakum pompası ve 12 V valf çıktı. Kompresör → boşaltmalı el valfi → filtreli regülatör 5 bar (yağlayıcısız) → üç adet 3/2 NC 24 V valf.
+- 1. valf (HE0/PB1, `valf`): kafadaki 0,7 mm vakum jeneratörü (yaklaşık 27 L/dk hava, 12 L/dk emiş). 2. valf (HE1/PB0, `ufle`): bırakırken `kl_blow_s` = 0,03 s üfleme, kısma valfinden T rakora. 3. valf (FAN1/PA1, `tutkal`): 0-4 bar hassas regülatörden şırınga.
+- Jeneratör Z üst bloğun üstünde, egzoz yukarı. Valf bloğu tablanın arkasında (575, 200), hassas regülatör onun sağında (641, 235).
+- Şırınga kolu dayanım hesabında fazla esnedi (0,40 mm); kenar kaburgası ve geniş ayakla 0,09 mm'ye indi. Kafa plakası (lazer-08) değişti: sol kenar genişledi, kol 5 vidayla bağlı.
+- Simülasyonda ortalama 2,55 s/taş. Üfleme ve vakum süreleri gerçek taşla ölçülmedi.
+
+## Sadeleştirme (2026-12-24)
+
+- **Köprü iki motorlu CoreXY:** ön motorlar kalktı, yerlerine profile tek M5 ile bağlanan avaralar geldi (X −83 / 673, Y −775). Arkada 48 mm NEMA17 (17HS8401, 1,5 A). Hız 700 mm/s, ivme 6,5 m/s²; tork payı kaba tahmin, ölçülmedi. Dört motora geri dönmek için ön plakalar 3D sayfanın bir önceki sürümündedir.
+- Sürücü yuvaları: 0 = X, 1 = Y, 2 = nozul.
+- Y raylarında bir delik atlanarak 8 vida. Ayaklar M8 diş yerine iki somunla. Kumaş geçici tekstil spreyi ve kâğıt bantla tutulur, çerçeve yok.
+- Simülasyon, s/taş: kalp deseni 2,71; ön 2,19; merkez 2,75; arka sağ köşe 3,89.
+- Yapılmadı: iğneyi hava silindiriyle indirmek (yerli satıcıda ölçüsü doğrulanan mini silindir bulunamadı); hazır delikli milli NEMA 8 (Türkiye'de satıcı bulunamadı, yurt dışı yaklaşık 34 dolar).
+
+## Kumaş hizalama: tepe kamerası yerine lazer ve onay butonu (2026-12-24)
+
+Tepe kamerası, kolu, dört levha nişanı ve ArUco etiketi kalktı; yukarıdaki tepe kamerası bölümleri geçersizdir.
+
+- Tasarım ekranında kumaşın bir kenarına tıklanır, uygulama kapalı dış çizgiyi bulur. İstenirse 2-3 referans
+  noktası sırayla eklenir; eklenmezse kumaşın köşeleri kullanılır.
+- Kumaş levhada ortaya ve öne yerleştirilir. Yeri baştan bellidir, makine kumaşı aramaz ve ölçmez.
+- Akış: lazer 1. noktada bekler → kısa basış → 2. nokta (→ 3.) → 1 sn basılı tut → dizme başlar. Kısa basış son
+  noktadan sonra başa döner. Uzun basış bütün noktalar gösterilmeden başlatmaz. İş bitince kafa sıradaki kumaş için
+  1. noktaya gelir; Durdur'a kadar yinelenir. Buton hizalama başında basılıysa önce bırakılması beklenir.
+- Lazer: 5 V, 6 × 10,5 mm nokta modülü, en çok 1 mW, `[output_pin lazer]` PA0 (FAN2). Işın nozulun (−10, −13) mm'sine
+  düşer. Modül kolun iç cebinde, köprüden yaklaşık 45 mm önde, 15° eğik durur (kumaş kalınlığı 1 mm değişirse nokta
+  0,3 mm kayar). Denenen iki yer bırakıldı: nozulun 20 mm arkası (önden görünmüyor) ve kolun en ucu (sağda 24, arkada
+  55 mm yetişmiyor).
+- Erişim: X −22…592, Y −760…68; kumaşın durabileceği bütün levha. Bakış hattı modelde izlendi: nokta ön ortada 15 göz
+  konumunun 14'ünden, sol ön köşede 11'inden, sağ arka köşede 12'sinden görünür.
+- Onay butonu: mavi, 22 mm, NO, X-max ucu (PA13, GND'ye). Start butonundan ayrıdır: acil stoptan sonra güç vermek için
+  basılı tutulan buton işi başlatmamalı.
+- Sınır: doğruluk operatörün gözüne bağlıdır; makine kumaşın kaydığını ya da esnediğini fark etmez. 2. nokta lazere
+  denk gelmiyorsa kumaş çizimden farklı kesilmiştir. Gerçek makinede denenmedi.
+
+### Artı lazer (2026-12-24)
+
+- Nokta modülünün yerine 12 × 38 mm artı çizgili modül (SYD1230 gövdesi, kullanıcının seçimi) geldi. Yukarıdaki lazer
+  ölçüleri yerine: 17,5° eğik, artının ortası yine nozulun (−10, −13) mm'sinde, PA0 çıkışı ve yazılım payları aynı.
+- Kolda yarım yuva + `lazer_kelepce` + 2 × M3 × 10. Kelepçe gevşekken modül döner; yan kol levhanın ön kenarına
+  paralel yapılıp sıkılır.
+- Modelde ışın izlenince kumaşta kesintisiz kol: sağa sola −40…53, öne arkaya −39…28 mm (45° yayılım varsayıldı).
+- Işık yolu için kolun kaburgası kesildi, yanına 9 mm dolgu eklendi: iğne çarpma testi 1,21'den 3,87'ye çıktı.
+- 5 mW sınıf 3R'dir; aynı gövdenin 1 mW ve altı olanı önerilir. Operatör kafaya eğilerek çalışır, taşlar yansıtır.
+
+## Kamera ve taş tanıma düzeltmeleri (2026-12-24)
+
+- Kamera bir kez açılır; canlıysa iş hazırlanırken kapanmaz. 2 saniyeden eski kare canlı sayılmaz (kablo çıkınca
+  son kare donup kalıyordu). Kalibrasyon pozlama oturana kadar bekler; önceden açılışın ardından hep hata veriyordu.
+- 1920×1080 istenir. Kalibrasyondaki kare boyu `homography.json` içinde durur; iş sırasında farklıysa iş durur.
+- Kafa yalnız tepsinin içine, duvardan en az 3,5 mm uzağa iner (`kl_pick_margin`); hareket katmanı tepsi dışını reddeder.
+- Taşın yeri yüksekliğine göre düzeltilir: kamera dik bakar ve merceği tabladan 223 mm yukarıdadır varsayılır
+  (`kl_camera_z`). Kamera eğikse düzeltme eksik kalır.
+- Ölçülen boy çizimden %30'dan fazla ayrılırsa taş alınmaz; operatöre görülen ve beklenen boy söylenir.
+- Tasarım: parçalı çoklu çizgi ve uç uca değen yaylar tek taştır (önceden her parça ayrı taştı). CSV'ye `length`,
+  `width`, `period` eklendi; eski CSV'ler çalışır. Yönlü taşta açı 0-360°, karede 0-90°; yuvarlak taş boşuna dönmez.
+- Yapılmadı: mercek eğriliği (gerçek kamera ister).
+
+## Yeni taş öğretme (2026-12-24)
+
+- Tek yol: ad ver → fotoğraf çek → kutulara düz (1) / ters (2) de → «Öğret» → «Yeni modeli kullan». Eski ConvNeXt/ONNX
+  eğitimi, kırpık deposu, `scripts/train_detector.py` ve üretimdeki yön modeli seçicisi kaldırıldı.
+- Kod: `vision/stone_data.py` (veri), `vision/stone_train.py` (eğitim, karşılaştırma, kullan, geri al), `api/stones.py`.
+  Ekran: `StoneList`, `PhotoLabeler`, `TeachPanel`.
+- Modelin bulmadığı taşa sürükleyerek kutu çizilir. İşaretsiz kutular boyanır; kutusuz bırakılan taş «burada taş yok»
+  diye öğrenilir, o yüzden her taşın kutusu olmalı.
+- Eğitim ayrı süreçte, çalışan modelin üstünden devam eder ve eski veriyi de (`detector_model/data`) kullanır.
+  Her taşın her beşinci fotoğrafı eğitime girmez; iki model bunlarla, üretimdeki güven sınırıyla karşılaştırılır.
+- Yeni model ancak düğmeyle devreye girer. Önceki `previous.pt` olarak durur, «Önceki modele dön» geri alır.
+  İş sürerken eğitim ve model değişimi, eğitim sürerken iş başlatma reddedilir.
+- Komutla: `python -m app.vision.stone_train` (`io-cam-runtime` içinde); modeli değiştirmez, sonucu ekrana yazar.

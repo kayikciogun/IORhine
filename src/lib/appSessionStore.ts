@@ -33,6 +33,10 @@ export type PickPlaceSnapshot = {
   stoneTypes: StoneType[];
   pickPlaceConfig: PickPlaceConfig;
   activeStoneTypeId: string | null;
+  /** Kumaşın dış çizgisi; eski oturumlarda yok. */
+  fabricContourIds?: string[];
+  /** Lazer referans noktaları, gösterilme sırasıyla. */
+  fabricRefs?: { x: number; y: number }[];
 };
 
 export type DxfBlobRecord = {
@@ -92,6 +96,8 @@ export function savePickPlaceSnapshot(snapshot: Omit<PickPlaceSnapshot, 'v'>): v
       stoneTypes: snapshot.stoneTypes,
       pickPlaceConfig: snapshot.pickPlaceConfig,
       activeStoneTypeId: snapshot.activeStoneTypeId,
+      fabricContourIds: snapshot.fabricContourIds,
+      fabricRefs: snapshot.fabricRefs,
     };
     localStorage.setItem(LS_PICKPLACE, JSON.stringify(payload));
   } catch (e) {

@@ -69,43 +69,43 @@ function getLineProperties(userData: any): GeometryProperty[] {
     const length = calculateDistance(startVec, endVec);
     
     properties.push({
-      label: 'Length',
+      label: 'Uzunluk',
       value: formatLength(length),
       unit: 'mm'
     });
     
     // Başlangıç noktası koordinatları
     properties.push({
-      label: 'Start X',
+      label: 'Başlangıç X',
       value: formatCoordinate(start.x)
     });
     
     properties.push({
-      label: 'Start Y',
+      label: 'Başlangıç Y',
       value: formatCoordinate(start.y)
     });
     
     if (start.z && start.z !== 0) {
       properties.push({
-        label: 'Start Z',
+        label: 'Başlangıç Z',
         value: formatCoordinate(start.z)
       });
     }
     
     // Bitiş noktası koordinatları
     properties.push({
-      label: 'End X',
+      label: 'Bitiş X',
       value: formatCoordinate(end.x)
     });
     
     properties.push({
-      label: 'End Y',
+      label: 'Bitiş Y',
       value: formatCoordinate(end.y)
     });
     
     if (end.z && end.z !== 0) {
       properties.push({
-        label: 'End Z',
+        label: 'Bitiş Z',
         value: formatCoordinate(end.z)
       });
     }
@@ -116,7 +116,7 @@ function getLineProperties(userData: any): GeometryProperty[] {
     const angle = Math.atan2(dy, dx);
     
     properties.push({
-      label: 'Angle',
+      label: 'Açı',
       value: formatAngle(angle),
       unit: '°'
     });
@@ -135,14 +135,14 @@ function getCircleProperties(userData: any): GeometryProperty[] {
     
     // Yarıçap (PropertiesPanel.vue'daki radius özelliği)
     properties.push({
-      label: 'Radius',
+      label: 'Yarıçap',
       value: formatLength(radius),
       unit: 'mm'
     });
     
     // Çap (PropertiesPanel.vue'daki diameter özelliği)
     properties.push({
-      label: 'Diameter',
+      label: 'Çap',
       value: formatLength(radius * 2),
       unit: 'mm'
     });
@@ -150,25 +150,25 @@ function getCircleProperties(userData: any): GeometryProperty[] {
     // Çevre (PropertiesPanel.vue'daki circumference özelliği)
     const circumference = 2 * Math.PI * radius;
     properties.push({
-      label: 'Circumference',
+      label: 'Çevre',
       value: formatLength(circumference),
       unit: 'mm'
     });
     
     // Merkez koordinatları (PropertiesPanel.vue'daki center.x, center.y özelliği)
     properties.push({
-      label: 'Point X',
+      label: 'Nokta X',
       value: formatCoordinate(center.x)
     });
     
     properties.push({
-      label: 'Point Y',
+      label: 'Nokta Y',
       value: formatCoordinate(center.y)
     });
     
     if (center.z && center.z !== 0) {
       properties.push({
-        label: 'Point Z',
+        label: 'Nokta Z',
         value: formatCoordinate(center.z)
       });
     }
@@ -198,7 +198,7 @@ function getArcProperties(userData: any): GeometryProperty[] {
     
     // Yarıçap (PropertiesPanel.vue'daki radius özelliği)
     properties.push({
-      label: 'Radius',
+      label: 'Yarıçap',
       value: formatLength(radius),
       unit: 'mm'
     });
@@ -206,39 +206,39 @@ function getArcProperties(userData: any): GeometryProperty[] {
     // Yay uzunluğu (PropertiesPanel.vue'daki arcLength özelliği)
     const arcLength = calculateArcLength(radius, startAngle, endAngle);
     properties.push({
-      label: 'Arc Length',
+      label: 'Yay uzunluğu',
       value: formatLength(arcLength),
       unit: 'mm'
     });
     
     // Merkez koordinatları (PropertiesPanel.vue'daki center.x, center.y özelliği)
     properties.push({
-      label: 'Center Point X',
+      label: 'Merkez X',
       value: formatCoordinate(center.x)
     });
     
     properties.push({
-      label: 'Center Point Y',
+      label: 'Merkez Y',
       value: formatCoordinate(center.y)
     });
     
     if (center.z && center.z !== 0) {
       properties.push({
-        label: 'Center Point Z',
+        label: 'Merkez Z',
         value: formatCoordinate(center.z)
       });
     }
     
     // Başlangıç açısı
     properties.push({
-      label: 'Start Angle',
+      label: 'Başlangıç açısı',
       value: formatAngle(startAngle),
       unit: '°'
     });
     
     // Bitiş açısı
     properties.push({
-      label: 'End Angle',
+      label: 'Bitiş açısı',
       value: formatAngle(endAngle),
       unit: '°'
     });
@@ -248,7 +248,7 @@ function getArcProperties(userData: any): GeometryProperty[] {
     if (angleDiff > 2 * Math.PI) angleDiff = 2 * Math.PI;
     
     properties.push({
-      label: 'Angle Difference',
+      label: 'Açı farkı',
       value: formatAngle(angleDiff),
       unit: '°'
     });
@@ -280,39 +280,39 @@ function getPolylineProperties(userData: any): GeometryProperty[] {
     }
     
     properties.push({
-      label: 'Length',
+      label: 'Uzunluk',
       value: formatLength(totalLength),
       unit: 'mm'
     });
     
     // Nokta sayısı
     properties.push({
-      label: 'Vertices',
+      label: 'Köşe sayısı',
       value: vertices.length.toString()
     });
     
     // Kapalı mı?
     properties.push({
-      label: 'Status',
-      value: userData.data.isClosed ? 'Closed' : 'Open'
+      label: 'Durum',
+      value: userData.data.isClosed ? 'Kapalı' : 'Açık'
     });
     
     // İlk nokta koordinatları
     if (vertices.length > 0) {
       const firstVertex = vertices[0];
       properties.push({
-        label: 'Start X',
+        label: 'Başlangıç X',
         value: formatCoordinate(firstVertex.x)
       });
       
       properties.push({
-        label: 'Start Y',
+        label: 'Başlangıç Y',
         value: formatCoordinate(firstVertex.y)
       });
       
       if (firstVertex.z && firstVertex.z !== 0) {
         properties.push({
-          label: 'Start Z',
+          label: 'Başlangıç Z',
           value: formatCoordinate(firstVertex.z)
         });
       }
@@ -322,18 +322,18 @@ function getPolylineProperties(userData: any): GeometryProperty[] {
     if (vertices.length > 1 && !userData.data.isClosed) {
       const lastVertex = vertices[vertices.length - 1];
       properties.push({
-        label: 'End X',
+        label: 'Bitiş X',
         value: formatCoordinate(lastVertex.x)
       });
       
       properties.push({
-        label: 'End Y',
+        label: 'Bitiş Y',
         value: formatCoordinate(lastVertex.y)
       });
       
       if (lastVertex.z && lastVertex.z !== 0) {
         properties.push({
-          label: 'End Z',
+          label: 'Bitiş Z',
           value: formatCoordinate(lastVertex.z)
         });
       }
@@ -354,18 +354,18 @@ function getEllipseProperties(userData: any): GeometryProperty[] {
     
     // Merkez koordinatları
     properties.push({
-      label: 'Center X',
+      label: 'Merkez X',
       value: formatCoordinate(center.x)
     });
     
     properties.push({
-      label: 'Center Y',
+      label: 'Merkez Y',
       value: formatCoordinate(center.y)
     });
     
     if (center.z && center.z !== 0) {
       properties.push({
-        label: 'Center Z',
+        label: 'Merkez Z',
         value: formatCoordinate(center.z)
       });
     }
@@ -373,7 +373,7 @@ function getEllipseProperties(userData: any): GeometryProperty[] {
     // Büyük eksen yarıçapı
     const majorRadius = Math.sqrt(majorAxis.x * majorAxis.x + majorAxis.y * majorAxis.y);
     properties.push({
-      label: 'Major Radius',
+      label: 'Büyük yarıçap',
       value: formatLength(majorRadius),
       unit: 'mm'
     });
@@ -381,7 +381,7 @@ function getEllipseProperties(userData: any): GeometryProperty[] {
     // Küçük eksen yarıçapı
     const minorRadius = majorRadius * axisRatio;
     properties.push({
-      label: 'Minor Radius',
+      label: 'Küçük yarıçap',
       value: formatLength(minorRadius),
       unit: 'mm'
     });
@@ -389,7 +389,7 @@ function getEllipseProperties(userData: any): GeometryProperty[] {
     // Çevre (yaklaşık)
     const circumference = Math.PI * (3 * (majorRadius + minorRadius) - Math.sqrt((3 * majorRadius + minorRadius) * (majorRadius + 3 * minorRadius)));
     properties.push({
-      label: 'Circumference',
+      label: 'Çevre',
       value: formatLength(circumference),
       unit: 'mm'
     });
@@ -397,7 +397,7 @@ function getEllipseProperties(userData: any): GeometryProperty[] {
     // Alan
     const area = Math.PI * majorRadius * minorRadius;
     properties.push({
-      label: 'Area',
+      label: 'Alan',
       value: formatLength(area),
       unit: 'mm²'
     });
@@ -415,40 +415,40 @@ function getSplineProperties(userData: any): GeometryProperty[] {
     
     // Kontrol noktası sayısı
     properties.push({
-      label: 'Control Points',
+      label: 'Kontrol noktası',
       value: controlPoints.length.toString()
     });
     
     // Derece
     if (userData.data.degree !== undefined) {
       properties.push({
-        label: 'Degree',
+        label: 'Derece',
         value: userData.data.degree.toString()
       });
     }
     
     // Kapalı mı?
     properties.push({
-      label: 'Status',
-      value: userData.data.isClosed ? 'Closed' : 'Open'
+      label: 'Durum',
+      value: userData.data.isClosed ? 'Kapalı' : 'Açık'
     });
     
     // İlk kontrol noktası
     if (controlPoints.length > 0) {
       const firstPoint = controlPoints[0];
       properties.push({
-        label: 'Start X',
+        label: 'Başlangıç X',
         value: formatCoordinate(firstPoint.x)
       });
       
       properties.push({
-        label: 'Start Y',
+        label: 'Başlangıç Y',
         value: formatCoordinate(firstPoint.y)
       });
       
       if (firstPoint.z && firstPoint.z !== 0) {
         properties.push({
-          label: 'Start Z',
+          label: 'Başlangıç Z',
           value: formatCoordinate(firstPoint.z)
         });
       }
@@ -458,18 +458,18 @@ function getSplineProperties(userData: any): GeometryProperty[] {
     if (controlPoints.length > 1) {
       const lastPoint = controlPoints[controlPoints.length - 1];
       properties.push({
-        label: 'End X',
+        label: 'Bitiş X',
         value: formatCoordinate(lastPoint.x)
       });
       
       properties.push({
-        label: 'End Y',
+        label: 'Bitiş Y',
         value: formatCoordinate(lastPoint.y)
       });
       
       if (lastPoint.z && lastPoint.z !== 0) {
         properties.push({
-          label: 'End Z',
+          label: 'Bitiş Z',
           value: formatCoordinate(lastPoint.z)
         });
       }
@@ -486,14 +486,14 @@ function getTextProperties(userData: any): GeometryProperty[] {
   if (userData.data?.text) {
     // Metin içeriği
     properties.push({
-      label: 'Text',
+      label: 'Yazı',
       value: userData.data.text.toString()
     });
     
     // Yükseklik
     if (userData.data.height !== undefined) {
       properties.push({
-        label: 'Height',
+        label: 'Yükseklik',
         value: formatLength(userData.data.height),
         unit: 'mm'
       });
@@ -503,18 +503,18 @@ function getTextProperties(userData: any): GeometryProperty[] {
     if (userData.data.position) {
       const pos = userData.data.position;
       properties.push({
-        label: 'Position X',
+        label: 'Konum X',
         value: formatCoordinate(pos.x)
       });
       
       properties.push({
-        label: 'Position Y',
+        label: 'Konum Y',
         value: formatCoordinate(pos.y)
       });
       
       if (pos.z && pos.z !== 0) {
         properties.push({
-          label: 'Position Z',
+          label: 'Konum Z',
           value: formatCoordinate(pos.z)
         });
       }
@@ -523,7 +523,7 @@ function getTextProperties(userData: any): GeometryProperty[] {
     // Rotasyon açısı
     if (userData.data.rotation !== undefined) {
       properties.push({
-        label: 'Rotation',
+        label: 'Dönme',
         value: formatAngle(userData.data.rotation),
         unit: '°'
       });
@@ -544,7 +544,7 @@ function getPointProperties(userData: any): GeometryProperty[] {
   if (pos) {
     if (userData.data?.isVertexPoint && Array.isArray(userData.data?.vertexContributors) && userData.data.vertexContributors.length > 0) {
       properties.push({
-        label: 'Snap',
+        label: 'Birleşme',
         value: `${userData.data.vertexContributors.length} bağlantı`
       });
     }
@@ -568,12 +568,12 @@ function getPointProperties(userData: any): GeometryProperty[] {
     // Eğer bu bir center point ise parent bilgisini göster
     if (userData.data?.parentType && userData.data?.parentHandle) {
       properties.push({
-        label: 'Parent Type',
+        label: 'Bağlı tür',
         value: userData.data.parentType
       });
 
       properties.push({
-        label: 'Parent Handle',
+        label: 'Bağlı çizgi',
         value: userData.data.parentHandle
       });
     }
@@ -627,7 +627,7 @@ export function getGeometryInfo(object: THREE.Object3D): GeometryInfo | null {
       // Bilinmeyen tip için temel bilgiler
       properties = [
         {
-          label: 'Type',
+          label: 'Tür',
           value: type || 'Unknown'
         }
       ];
@@ -636,7 +636,7 @@ export function getGeometryInfo(object: THREE.Object3D): GeometryInfo | null {
   // Placement açısını hesapla (pick & place için)
   const placementAngle = calcAngleFromSceneObject(object);
   properties.push({
-    label: 'Placement Açı',
+    label: 'Koyma açısı',
     value: placementAngle.toFixed(2),
     unit: '°'
   });
@@ -662,7 +662,7 @@ export function getSelectionSummary(objects: Set<THREE.Object3D>): GeometryInfo 
   
   const properties: GeometryProperty[] = [
     {
-      label: 'Total Objects',
+      label: 'Seçilen',
       value: totalObjects.toString()
     }
   ];
@@ -679,7 +679,7 @@ export function getSelectionSummary(objects: Set<THREE.Object3D>): GeometryInfo 
   // (Kullanıcı isteği üzerine mesafe hesaplaması kapalı)
   
   return {
-    type: 'Multi Selection',
+    type: 'Çoklu seçim',
     properties
   };
 }

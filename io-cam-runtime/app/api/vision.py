@@ -115,6 +115,11 @@ async def run_snapshot_detect(body: SnapshotDetectBody | None = None):
     prompt = (body.prompt if body.prompt is not None else live.vlm_prompt).strip() or live.vlm_prompt
     max_stones = body.max_stones if body.max_stones is not None else live.vlm_max_stones
 
+    # Falcon açılışta yüklenmez: ilk istek yüklemeyi başlatır (idempotent). Aşağıdaki
+    # durum "loading" döner; hazır olunca control WS ``ai_status: ready`` yayınlar.
+    from app.vision.ai_detect import get_ai_model
+
+    get_ai_model()
     status = ai_status()
     if status != "ready":
         # VLM hazır değilse 503 yerine durum bilgisini döndür — frontend buton

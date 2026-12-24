@@ -7,6 +7,10 @@ import type { SelectionInfo, SelectedEntityInfo } from '../../types/selection';
 
 import { debug } from '../../Utils/debug';
 import { applyVertexPickMeshAppearance } from './vertexEndpointVisual';
+/** Çizimde üzerine gelinen ve seçilen çizginin rengi: taş ve kumaş renklerinden ayrı durur. */
+const HOVER_COLOR = 0x93c5fd;
+const SELECT_COLOR = 0xfde047;
+
 interface ViewerInteractionsConfig {
     viewerContainer: HTMLDivElement | null;
     renderer: THREE.WebGLRenderer | null;
@@ -78,7 +82,7 @@ export function useViewerInteractions(config: ViewerInteractionsConfig) {
             depthWrite: true
         });
         const hoverMaterial = new LineMaterial({
-            color: 0x00FF00,
+            color: HOVER_COLOR,
             linewidth: 4,
             vertexColors: false,
             worldUnits: false,
@@ -86,7 +90,7 @@ export function useViewerInteractions(config: ViewerInteractionsConfig) {
             depthWrite: true
         });
         const selectionMaterial = new LineMaterial({
-            color: 0x008000,
+            color: SELECT_COLOR,
             linewidth: 4,
             vertexColors: false,
             worldUnits: false,
@@ -104,21 +108,21 @@ export function useViewerInteractions(config: ViewerInteractionsConfig) {
 
         // Points için karşılık gelen materyaller
         const pointDefaultMaterial = new THREE.PointsMaterial({ size: 6, sizeAttenuation: true, color: 0xFFFFFF, map: pointSprite, alphaTest: 0.5, transparent: true });
-        const pointHoverMaterial = new THREE.PointsMaterial({ size: 7, sizeAttenuation: true, color: 0x00FF00, map: pointSprite, alphaTest: 0.5, transparent: true });
-        const pointSelectionMaterial = new THREE.PointsMaterial({ size: 7, sizeAttenuation: true, color: 0x008000, map: pointSprite, alphaTest: 0.5, transparent: true });
+        const pointHoverMaterial = new THREE.PointsMaterial({ size: 7, sizeAttenuation: true, color: HOVER_COLOR, map: pointSprite, alphaTest: 0.5, transparent: true });
+        const pointSelectionMaterial = new THREE.PointsMaterial({ size: 7, sizeAttenuation: true, color: SELECT_COLOR, map: pointSprite, alphaTest: 0.5, transparent: true });
         const pointExcludedMaterial = new THREE.PointsMaterial({ size: 6, sizeAttenuation: true, color: 0xFF0000, map: pointSprite, alphaTest: 0.5, transparent: true });
 
         // Mesh için materyaller (3D objeler için)
         const meshHoverMaterial = new THREE.MeshStandardMaterial({
-            color: 0x00FF00,
-            emissive: 0x004400,
+            color: HOVER_COLOR,
+            emissive: 0x1e3a5f,
             emissiveIntensity: 0.5,
             metalness: 0.3,
             roughness: 0.7
         });
         const meshSelectionMaterial = new THREE.MeshStandardMaterial({
-            color: 0x008000,
-            emissive: 0x003300,
+            color: SELECT_COLOR,
+            emissive: 0x4a3a00,
             emissiveIntensity: 0.6,
             metalness: 0.3,
             roughness: 0.7
@@ -323,8 +327,8 @@ export function useViewerInteractions(config: ViewerInteractionsConfig) {
 
         // ✅ Boundary edges (THREE.Line) için renk mapping - DXF line'ları gibi
         const mapLineToBasicLineColor = (m: LineMaterial | undefined): number => {
-            if (m === materials.hoverMaterial) return 0x008000; // Koyu yeşil (hover)
-            if (m === materials.selectionMaterial) return 0x00ff00; // Açık yeşil (seçim)
+            if (m === materials.hoverMaterial) return HOVER_COLOR;
+            if (m === materials.selectionMaterial) return SELECT_COLOR;
             if (m === materials.excludedMaterial) return 0xff0000; // Kırmızı (excluded)
             return 0xffffff; // Beyaz (default)
         };
@@ -478,7 +482,7 @@ export function useViewerInteractions(config: ViewerInteractionsConfig) {
                 if (!originalMaterials.current.has(object)) {
                     // Sadece default renkte (beyaz) ise kaydet
                     const currentColor = lineMat.color.getHex();
-                    if (currentColor === 0xffffff || currentColor === 0x008000 || currentColor === 0x00ff00) {
+                    if (currentColor === 0xffffff || currentColor === HOVER_COLOR || currentColor === SELECT_COLOR) {
                         originalMaterials.current.set(object, lineMat.clone());
                     }
                 }
@@ -1695,16 +1699,15 @@ export function useViewerInteractions(config: ViewerInteractionsConfig) {
             mainGroup.children.forEach(obj => {
                 const t = (obj.userData as any)?.type;
                 const ud: any = obj.userData || {};
-                const isCenter = ud.isCenterPointGroup || (ud.isPointGroup && !ud.isVertexEndpointGroup);
-                const isVertexSnap = ud.isVertexEndpointGroup && ud.data?.isVertexPoint;
-                if (!isCenter && (geometryTypes.has(t) || isVertexSnap)) {
+                // Kutu yalnız çizgileri seçer; köşe tutamakları tıklanarak seçilir.
+                if (!ud.isPointGroup && !ud.isCenterPointGroup && geometryTypes.has(t)) {
                     candidates.push(obj);
                 }
             });
 
             // Mesh objelerini de candidate'lere ekle
             mainGroup.traverse((obj) => {
-                if (obj instanceof THREE.Mesh && !candidates.includes(obj)) {
+                if (obj instanceof THREE.Mesh && !obj.userData?.isVertexEndpointPick && !candidates.includes(obj)) {
                     const isCenter = (obj.userData as any)?.isCenterPointGroup || (obj.userData as any)?.isPointGroup;
                     if (!isCenter) {
                         candidates.push(obj);

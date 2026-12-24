@@ -89,6 +89,10 @@ export interface PlacementCsvRow {
   target_angle: number;
   shape_id: string;
   thickness: number;
+  stone_type?: string;
+  length?: number;
+  width?: number;
+  period?: number;
 }
 
 export interface GlueSheetStatus {
@@ -129,28 +133,23 @@ export type RuntimeEvent =
   | { evt: 'placed'; data: { i: number; took_ms: number } }
   | { evt: 'error'; data: { code: string; msg: string } }
   // P3-E37: ``Record<string, never>`` → ``void`` — daha temiz, aynı anlam.
-  | { evt: 'operator_feed_required'; data?: void }
+  | {
+      evt: 'operator_feed_required';
+      data?: { reason?: string; detected?: number; seen?: [number, number]; want?: [number, number] };
+    }
+  | {
+      evt: 'stone_load_required';
+      data: { stone_type: string; count: number; thickness: number; change: boolean };
+    }
+  | { evt: 'fabric_guide'; data: { step: number; total: number; ready: boolean; piece: number } }
+  | { evt: 'fabric_not_ready'; data: { left: number } }
+  | { evt: 'piece_done'; data: { piece: number } }
   | { evt: 'glue_cell'; data: { cell: number; x: number; y: number } }
   | { evt: 'glue_sheet_exhausted'; data?: void }
   | { evt: 'job_complete'; data?: void }
   | {
       evt: 'ai_status';
       data: { status: string; detail?: string };
-    }
-  | {
-      evt: 'training_progress';
-      data: {
-        status: string;
-        stone_id?: string;
-        epoch?: number;
-        epochs?: number;
-        train_acc?: number;
-        val_acc?: number;
-        best_val_acc?: number;
-        message?: string;
-        model_dir?: string;
-        error?: string;
-      };
     };
 
 export interface DetectedStone {
@@ -194,10 +193,12 @@ export function defaultRuntimeConfig() {
       ? process.env.NEXT_PUBLIC_RUNTIME_URL.replace(/\/$/, '')
       : 'http://localhost:8000';
   const wsBase = base.replace(/^http/, 'ws');
+  const token = process.env.NEXT_PUBLIC_CONTROL_TOKEN;
+  const query = token ? `?token=${encodeURIComponent(token)}` : '';
   return {
     restBaseUrl: base,
-    controlWsUrl: `${wsBase}/ws/control`,
-    cameraWsUrl: `${wsBase}/ws/camera`,
+    controlWsUrl: `${wsBase}/ws/control${query}`,
+    cameraWsUrl: `${wsBase}/ws/camera${query}`,
   };
 }
 

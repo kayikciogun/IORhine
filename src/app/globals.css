@@ -3,55 +3,31 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --background: 0 0% 3%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 8%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 8%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 183 100% 74.3%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 12%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 12%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 111 100% 54.3%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 12%;
-    --ring: 183 100% 74.3%;
-    --radius: 0.75rem;
-    --sidebar-background: 0 0% 5%;
-    --sidebar-foreground: 0 0% 98%;
-    --sidebar-border: 240 3.7% 15.9%;
-  }
-
+  :root,
   .dark {
-    --background: 0 0% 3%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 8%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 8%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 183 100% 74.3%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 12%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 12%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 111 100% 54.3%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 12%;
-    --ring: 183 100% 74.3%;
-    --sidebar-background: 0 0% 5%;
-    --sidebar-foreground: 0 0% 98%;
-    --sidebar-border: 240 3.7% 15.9%;
+    --background: 220 13% 7%;
+    --foreground: 210 20% 96%;
+    --card: 220 12% 10.5%;
+    --card-foreground: 210 20% 96%;
+    --popover: 220 12% 13%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 213 94% 68%;
+    --primary-foreground: 220 40% 8%;
+    --secondary: 220 11% 18%;
+    --secondary-foreground: 210 20% 96%;
+    --muted: 220 11% 15%;
+    --muted-foreground: 218 11% 68%;
+    --accent: 220 11% 20%;
+    --accent-foreground: 210 20% 96%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 10% 20%;
+    --input: 220 10% 25%;
+    --ring: 213 94% 68%;
+    --radius: 0.625rem;
+    --sidebar-background: 220 12% 10.5%;
+    --sidebar-foreground: 210 20% 96%;
+    --sidebar-border: 220 10% 20%;
   }
 }
 
@@ -74,10 +50,6 @@
   body {
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
-    background: radial-gradient(ellipse 80% 80% at 50% -20%, rgba(120, 119, 198, 0.3), transparent),
-      radial-gradient(ellipse 80% 80% at 80% 50%, rgba(183, 255, 255, 0.15), transparent),
-      radial-gradient(ellipse 80% 80% at 20% 80%, rgba(111, 255, 138, 0.1), transparent),
-      hsl(var(--background));
     min-height: 100vh;
     min-height: -webkit-fill-available;
     min-height: 100dvh;
@@ -95,41 +67,13 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* iOS PWA Input fixes */
-  input,
-  textarea,
-  button,
-  select {
-    -webkit-user-select: text !important;
-    user-select: text !important;
-    -webkit-touch-callout: default !important;
-    touch-action: manipulation !important;
-    -webkit-tap-highlight-color: rgba(0, 0, 0, 0.1) !important;
-    /* Prevent zoom on focus */
-    font-size: 16px !important;
-    /* iOS specific fixes */
-    -webkit-appearance: none;
-    appearance: none;
-    border-radius: 0;
-  }
-
-  /* Specific input field fixes for iOS PWA */
-  input[type="text"],
-  input[type="email"],
-  input[type="password"],
-  textarea {
-    -webkit-user-select: text !important;
-    user-select: text !important;
-    -webkit-touch-callout: default !important;
-    touch-action: manipulation !important;
-    -webkit-tap-highlight-color: rgba(0, 0, 0, 0.1) !important;
-    /* Force minimum font size to prevent zoom */
-    font-size: max(16px, 1rem) !important;
-    /* iOS specific appearance fixes */
-    -webkit-appearance: none;
-    appearance: none;
-    -webkit-border-radius: 0;
-    border-radius: 0;
+  /* Dokunmatik ekranda 16 pikselden küçük kutuya dokununca iOS sayfayı büyütür. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 
   /* Button fixes for iOS PWA */
@@ -705,8 +649,8 @@
 }
 
 ::-webkit-scrollbar {
-  width: 1px;
-  height: 1px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
@@ -714,9 +658,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: transparent;
-  border-radius: 4px;
-  transition: background-color 0.3s ease-in-out;
+  background-color: hsl(var(--input));
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 6px;
 }
 
 /* Show scrollbar on hover of a scrollable area */
@@ -729,7 +674,7 @@
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(135deg, hsl(var(--accent)), hsl(var(--primary)));
+  background-color: hsl(var(--muted-foreground));
 }
 
 /* Scrollbar Hide Utility */
@@ -904,4 +849,13 @@
 
 .sidebar {
   padding-top: 2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

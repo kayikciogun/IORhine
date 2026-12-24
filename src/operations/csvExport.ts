@@ -1,6 +1,6 @@
 import type { PlacementOrder } from '@/types/pickplace';
 
-const CSV_HEADER = 'id,target_x,target_y,target_angle,shape_id,thickness';
+const CSV_HEADER = 'id,target_x,target_y,target_angle,shape_id,thickness,stone_type,length,width,period';
 
 function escapeCsvField(value: string): string {
   if (/[",\n\r]/.test(value)) {
@@ -26,6 +26,10 @@ export function placementOrdersToCsv(orders: PlacementOrder[]): string {
         fmtNum(o.placeAngle),
         escapeCsvField(o.shapeId),
         fmtNum(o.thickness),
+        escapeCsvField(o.stoneTypeName),
+        o.length.toFixed(2),
+        o.width.toFixed(2),
+        fmtNum(o.period),
       ].join(','),
     );
   }

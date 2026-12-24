@@ -110,3 +110,14 @@ class GlueSheet:
             "cols": self.cols,
             "rows": self.rows,
         }
+
+
+class GlueSyringe(GlueSheet):
+    """Yapıştırıcı şırıngası: konumu yok, yalnız bırakılan damlalar sayılır."""
+
+    @classmethod
+    def from_settings(cls, cal_dir: Path, settings) -> GlueSyringe:
+        return cls(
+            settings.kl_syringe_dots, 1, (0.0, 0.0), 0.0, 0.0,
+            state_path=cal_dir / "glue_syringe_state.json",
+        )

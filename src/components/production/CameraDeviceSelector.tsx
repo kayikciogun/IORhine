@@ -17,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
 import { RefreshCw, Usb, Loader2 } from 'lucide-react';
 
 interface Props {
@@ -54,7 +53,7 @@ export default function CameraDeviceSelector({ onSelected, disabled }: Props) {
       onSelectedRef.current?.(config);
       return true;
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof TypeError ? 'Makine servisine ulaşılamadı' : e instanceof Error ? e.message : String(e));
       return false;
     } finally {
       setApplying(false);
@@ -76,7 +75,7 @@ export default function CameraDeviceSelector({ onSelected, disabled }: Props) {
       }
       return status;
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof TypeError ? 'Makine servisine ulaşılamadı' : e instanceof Error ? e.message : String(e));
       return null;
     } finally {
       setLoading(false);
@@ -112,14 +111,6 @@ export default function CameraDeviceSelector({ onSelected, disabled }: Props) {
     await connectDevice(selectedId);
   };
 
-  const activeLabel = useMemo(() => {
-    if (!active) return 'Seçilmedi';
-    const match = flat.find(
-      (d) => d.id === `${active.kind}:${active.source_id}`,
-    );
-    return match?.label ?? `${active.kind} — ${active.source_id}`;
-  }, [active, flat]);
-
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -128,7 +119,7 @@ export default function CameraDeviceSelector({ onSelected, disabled }: Props) {
           onValueChange={setSelectedId}
           disabled={disabled || loading || flat.length === 0}
         >
-          <SelectTrigger className="h-7 text-[11px] flex-1">
+          <SelectTrigger className="h-8 text-sm min-w-0 flex-1">
             <SelectValue placeholder="Kamera seçin…" />
           </SelectTrigger>
           <SelectContent>
@@ -157,7 +148,9 @@ export default function CameraDeviceSelector({ onSelected, disabled }: Props) {
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 w-7 p-0 shrink-0"
+          aria-label="Kameraları yenile"
+          title="Kameraları yenile"
+          className="h-8 w-8 p-0 shrink-0"
           onClick={() => refresh()}
           disabled={loading || disabled}
         >
@@ -171,30 +164,22 @@ export default function CameraDeviceSelector({ onSelected, disabled }: Props) {
         <Button
           type="button"
           size="sm"
-          className="h-7 text-[10px] px-2.5 shrink-0"
+          className="h-8 text-xs px-2.5 shrink-0"
           onClick={handleApply}
           disabled={!selectedId || applying || disabled}
+          variant={active && configId(active) === selectedId ? 'ghost' : 'default'}
         >
-          {applying ? '…' : 'Bağla'}
+          {applying ? 'Bağlanıyor…' : active && configId(active) === selectedId ? 'Bağlı' : 'Bağla'}
         </Button>
       </div>
 
-      {active && (
-        <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-          <Badge variant="outline" className="font-normal text-[9px] h-4 px-1">
-            Aktif
-          </Badge>
-          <span className="truncate">{activeLabel}</span>
-        </div>
-      )}
-
       {error && (
-        <p className="text-[10px] text-destructive leading-snug">{error}</p>
+        <p className="text-xs text-destructive leading-snug">{error}</p>
       )}
 
       {!loading && !error && devices && devices.usb.length === 0 && (
-        <p className="text-[10px] text-amber-700 dark:text-amber-400 leading-snug">
-          Kamera bulunamadı — runtime çalışıyor mu?
+        <p className="text-xs text-amber-700 dark:text-amber-400 leading-snug">
+          Kamera bulunamadı. Kablosunu ve makine servisini kontrol edin.
         </p>
       )}
     </div>

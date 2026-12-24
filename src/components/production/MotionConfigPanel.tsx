@@ -105,7 +105,7 @@ export default function MotionConfigPanel({ disabled, onSaved }: Props) {
 
     try {
       const { config } = await updateMotionConfig(payload);
-      setMsg('Motion config kaydedildi');
+      setMsg('Hareket ayarları kaydedildi');
       onSaved?.(config);
     } catch (e) {
       setError(String(e));
@@ -116,9 +116,9 @@ export default function MotionConfigPanel({ disabled, onSaved }: Props) {
 
   const numberField = (key: keyof MotionConfig, label: string) => (
     <div>
-      <Label className="text-[10px]">{label}</Label>
+      <Label className="text-xs">{label}</Label>
       <Input
-        className="h-7 text-xs"
+        className="h-8 text-xs"
         value={form[key]}
         onChange={(e) => setField(key, e.target.value)}
         inputMode="decimal"
@@ -129,56 +129,56 @@ export default function MotionConfigPanel({ disabled, onSaved }: Props) {
 
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/20 p-2">
-      <p className="text-[10px] font-medium text-foreground/80">Motion config</p>
+      <p className="text-xs font-medium text-foreground/80">Hareket ayarları</p>
 
       <div>
-        <Label className="text-[10px]">C ekseni</Label>
+        <Label className="text-xs">C ekseni</Label>
         <Select
           value={form.rotation_axis}
           onValueChange={(value) => setField('rotation_axis', value)}
           disabled={disabled || saving}
         >
-          <SelectTrigger className="h-7 text-xs">
+          <SelectTrigger className="h-8 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="A">A axis</SelectItem>
-            <SelectItem value="E">E axis</SelectItem>
+            <SelectItem value="A">A ekseni</SelectItem>
+            <SelectItem value="E">E ekseni</SelectItem>
           </SelectContent>
         </Select>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        {numberField('safe_z', 'Safe Z')}
-        {numberField('pick_z', 'Pick Z')}
-        {numberField('glue_z', 'Glue Z')}
-        {numberField('place_z', 'Place Z')}
+        {numberField('safe_z', 'Güvenli Z')}
+        {numberField('pick_z', 'Alma Z')}
+        {numberField('glue_z', 'Yapışkan Z')}
+        {numberField('place_z', 'Koyma Z')}
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        {numberField('xy_feed', 'XY feed')}
-        {numberField('z_feed', 'Z feed')}
-        {numberField('rotation_feed', 'C feed')}
-        {numberField('glue_dwell_s', 'Glue dwell')}
-        {numberField('vacuum_on_dwell_s', 'Vac on dwell')}
-        {numberField('vacuum_off_dwell_s', 'Vac off dwell')}
+        {numberField('xy_feed', 'XY hızı')}
+        {numberField('z_feed', 'Z hızı')}
+        {numberField('rotation_feed', 'Dönme hızı')}
+        {numberField('glue_dwell_s', 'Yapışkan bekleme (s)')}
+        {numberField('vacuum_on_dwell_s', 'Vakum açma (s)')}
+        {numberField('vacuum_off_dwell_s', 'Vakum kapama (s)')}
       </div>
 
       <Button
         type="button"
         size="sm"
-        className="h-7 text-[10px] w-full"
+        className="h-8 text-xs w-full"
         onClick={save}
         disabled={disabled || saving}
       >
-        {saving ? 'Kaydediliyor…' : 'Motion config kaydet'}
+        {saving ? 'Kaydediliyor…' : 'Hareket ayarlarını kaydet'}
       </Button>
 
-      <p className="text-[10px] text-muted-foreground leading-snug">
-        Kaydetmek mevcut motion bağlantısını sıfırlar; yeni değerler sonraki Job yükle/başlat akışında kullanılır.
+      <p className="text-xs text-muted-foreground leading-snug">
+        Kaydetmek makine bağlantısını yeniler; yeni değerler sonraki işte kullanılır.
       </p>
-      {msg && <p className="text-[10px] text-muted-foreground">{msg}</p>}
-      {error && <p className="text-[10px] text-destructive leading-snug">{error}</p>}
+      {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      {error && <p className="text-xs text-destructive leading-snug">{error}</p>}
     </div>
   );
 }

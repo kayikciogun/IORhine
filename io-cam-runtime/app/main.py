@@ -13,7 +13,7 @@ if platform.system() == "Darwin":
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import calibration, camera, dataset_label, job, motion, vision, ws
+from app.api import calibration, camera, dispenser, fabric, job, motion, stones, vision, ws
 from app.config.runtime_store import init_runtime_store
 from app.config.settings import settings
 from app.motion.config_store import apply_motion_config, load_motion_config
@@ -44,10 +44,12 @@ async def lifespan(_app: FastAPI):
 
     on_ai_status_change(_broadcast_ai_status)
 
-    # Server başlar başlamaz VLM modelini arka plan thread'inde yükle + compile warmup
+    # YOLO modu hafiftir: hep açılışta yükle. Falcon (yükleme + derleme dakikalar sürer)
+    # varsayılan olarak ilk tespit isteğinde başlar; açılışta istenirse IO_CAM_FALCON_PRELOAD=1.
     from app.vision.ai_detect import get_ai_model
 
-    get_ai_model()
+    if settings.detector == "yolo" or settings.falcon_preload:
+        get_ai_model()
 
     async def _preload_orientation() -> None:
         from app.vision.orientation_classifier import preload_orientation_model
@@ -83,7 +85,8 @@ async def lifespan(_app: FastAPI):
         except Exception as e:
             _log.warning("Kayıtlı kamera otomatik açılamadı: %s", e)
 
-    asyncio.create_task(_preload_orientation())
+    if settings.detector == "falcon":  # YOLO düz/tersi kendi söyler
+        asyncio.create_task(_preload_orientation())
     asyncio.create_task(_restore_saved_camera())
     yield
     # Lifespan teardown: motion driver + kamera thread/VideoCapture leak'i
@@ -104,11 +107,16 @@ async def lifespan(_app: FastAPI):
             pass
     # Falcon'un daemon olmayan CUDA iş parçacıkları süreç çıkışını sonsuza dek bekletir;
     # uvicorn --reload eski süreci join ettiği için yeniden yükleme takılı kalır.
-    def _force_exit() -> None:
-        time.sleep(4.0)
-        os._exit(0)
+    # Falcon yüklenmediyse süreç kendiliğinden kapanır; zorla çıkmak hata kodunu gizler.
+    from app.vision import vlm_worker
 
-    threading.Thread(target=_force_exit, daemon=True, name="force-exit").start()
+    if vlm_worker._model is not None:
+
+        def _force_exit() -> None:
+            time.sleep(4.0)
+            os._exit(0)
+
+        threading.Thread(target=_force_exit, daemon=True, name="force-exit").start()
 
 
 app = FastAPI(title="IO-CAM Runtime", version="0.1.0", lifespan=lifespan)
@@ -126,8 +134,10 @@ app.include_router(job.router)
 app.include_router(camera.router)
 app.include_router(motion.router)
 app.include_router(calibration.router)
+app.include_router(fabric.router)
+app.include_router(dispenser.router)
 app.include_router(vision.router)
-app.include_router(dataset_label.router)
+app.include_router(stones.router)
 app.include_router(ws.router)
 
 

@@ -1,7 +1,7 @@
 import type { PlacementCsvRow } from '@/types/runtime';
 import type { PlacementOrder } from '@/types/pickplace';
 
-const HEADER = 'id,target_x,target_y,target_angle,shape_id,thickness';
+const HEADER = 'id,target_x,target_y,target_angle,shape_id,thickness,stone_type,length,width,period';
 
 export function ordersToRows(orders: PlacementOrder[]): PlacementCsvRow[] {
   return orders.map((o) => ({
@@ -11,6 +11,10 @@ export function ordersToRows(orders: PlacementOrder[]): PlacementCsvRow[] {
     target_angle: o.placeAngle,
     shape_id: o.shapeId,
     thickness: o.thickness,
+    stone_type: o.stoneTypeName,
+    length: o.length,
+    width: o.width,
+    period: o.period,
   }));
 }
 
@@ -29,6 +33,10 @@ export function rowsToCsv(rows: PlacementCsvRow[]): string {
         r.target_angle,
         r.shape_id,
         r.thickness,
+        r.stone_type,
+        r.length,
+        r.width,
+        r.period,
       ]
         .map(csvEscape)
         .join(','),

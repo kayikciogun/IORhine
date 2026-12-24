@@ -34,8 +34,8 @@ const GeometryInfoCard: React.FC<GeometryInfoCardProps> = ({
   );
 
   return (
-    <div className="fixed left-4 bottom-4 z-50 w-80 animate-in slide-in-from-left-4 duration-300 hidden md:block text-white/70">
-      <Card className="shadow-lg border-0 bg-white/5 backdrop-blur-sm border-white/10 rounded-lg xs:rounded-xl sm:rounded-2xl focus-within:border-white/20 transition-all duration-300">
+    <div className="absolute right-4 top-4 z-20 w-72 animate-in slide-in-from-left-4 duration-300 hidden md:block text-white/70">
+      <Card className="shadow-lg border-0 bg-popover rounded-lg xs:rounded-xl sm:rounded-2xl focus-within:border-white/20 transition-all duration-300">
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">

@@ -57,21 +57,41 @@ function die(msg) {
   process.exit(1);
 }
 
+const PY_VERSION_PROBE =
+  "import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)";
+
 function findPython() {
   // torch / MLX tekerlekleri 3.14'ü henüz kapsamıyor.
-  const candidates = IS_WIN
-    ? ["python", "py", "python3.12", "python3.13", "python3.11"]
-    : ["python3.12", "python3.13", "python3.11", "python3", "python"];
-  for (const cmd of candidates) {
-    const r = spawnSync(
-      cmd,
-      [
-        "-c",
-        "import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)",
-      ],
-      { encoding: "utf8", shell: IS_WIN },
-    );
-    if (r.status === 0) return cmd;
+  // Windows: önce py -3.11/-3.12 (Store stub "python" ve yanlış varsayılanı atla).
+  const probes = IS_WIN
+    ? [
+        ["py", ["-3.11"]],
+        ["py", ["-3.12"]],
+        ["py", ["-3.13"]],
+        ["python", []],
+        ["python3.12", []],
+        ["python3.13", []],
+        ["python3.11", []],
+      ]
+    : [
+        ["python3.12", []],
+        ["python3.13", []],
+        ["python3.11", []],
+        ["python3", []],
+        ["python", []],
+      ];
+  const exeProbe =
+    "import sys; print(sys.executable) if (3, 11) <= sys.version_info[:2] < (3, 14) else (_ for _ in ()).throw(SystemExit(1))";
+  for (const [cmd, prefix] of probes) {
+    // shell: false — Windows'ta cmd, koddaki "<" karakterini yönlendirme sanıp sorguyu bozar.
+    const r = spawnSync(cmd, [...prefix, "-c", exeProbe], {
+      encoding: "utf8",
+      shell: false,
+    });
+    if (r.status === 0) {
+      const exe = String(r.stdout || "").trim().split(/\r?\n/).filter(Boolean).pop();
+      if (exe) return exe;
+    }
   }
   return null;
 }
@@ -86,14 +106,7 @@ function ensureVenv(systemPython) {
   const vp = venvPythonPath();
   let recreate = !existsSync(vp);
   if (!recreate) {
-    const r = spawnSync(
-      vp,
-      [
-        "-c",
-        "import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else 1)",
-      ],
-      { encoding: "utf8", shell: IS_WIN },
-    );
+    const r = spawnSync(vp, ["-c", PY_VERSION_PROBE], { encoding: "utf8", shell: false });
     recreate = r.status !== 0;
   }
   if (recreate) {
@@ -259,9 +272,10 @@ else:
         flush=True,
     )
 `;
+  // shell: false — çok satırlı kod ve boşluklu yol cmd üzerinden bozulur.
   const r = spawnSync(python, ["-c", script], {
     encoding: "utf8",
-    shell: IS_WIN,
+    shell: false,
     cwd: RUNTIME_DIR,
   });
   if (r.stdout) process.stdout.write(r.stdout);

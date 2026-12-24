@@ -18,7 +18,7 @@ export default function PlanningSummaryCard({
 }: Props) {
   if (!bundle && csvRowCount === 0 && !glueStatus) {
     return (
-      <p className="text-[11px] text-muted-foreground leading-snug">
+      <p className="text-xs text-muted-foreground leading-snug">
         Planlamadan henüz veri gelmedi. Ana sayfada adımları tamamlayıp{' '}
         <strong>Makineye gönder</strong> kullanın.
       </p>
@@ -37,11 +37,11 @@ export default function PlanningSummaryCard({
         : '—';
 
   return (
-    <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-1.5 text-[11px]">
+    <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-1.5 text-xs">
       <p className="font-medium text-foreground">Planlama özeti</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-muted-foreground">
         <dt>DXF</dt>
-        <dd className="truncate text-foreground font-mono text-[10px]">{name}</dd>
+        <dd className="truncate text-foreground font-mono text-xs">{name}</dd>
         <dt>Taş / CSV</dt>
         <dd className="text-foreground">
           {stones} kontur → {csv} yerleştirme satırı

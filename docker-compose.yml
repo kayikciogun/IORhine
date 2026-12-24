@@ -5,10 +5,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # NEXT_PUBLIC_* derleme sırasında gömülür; environment'ta vermek yetmez.
+        - NEXT_PUBLIC_RUNTIME_URL=http://localhost:8000
+        - NEXT_PUBLIC_CONTROL_TOKEN=${IO_CAM_CONTROL_TOKEN:-}
     ports:
       - "9002:3000"
     env_file:
-      - .env.local
+      - .env
     environment:
       - NODE_ENV=production
       - PORT=3000
@@ -30,6 +34,13 @@ services:
       - "8000:8000"
     environment:
       - IO_CAM_CORS_ORIGINS=http://localhost:9002,http://127.0.0.1:9002
+      - IO_CAM_CONTROL_TOKEN=${IO_CAM_CONTROL_TOKEN:-}
     volumes:
       - ./io-cam-runtime/calibration:/app/calibration
+      # Eğitilmiş ağırlıklar imaja girmez (git'te de yok); buradan okunur.
+      - ./io-cam-runtime/datasets:/app/datasets
+    # Gerçek makine (Linux): seri port ve kamerayı konteynere aç.
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
+    #   - /dev/video0:/dev/video0
     restart: unless-stopped

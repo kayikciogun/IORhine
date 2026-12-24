@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDxf } from '@/contexts/DxfContext';
 import { usePickPlace } from '@/contexts/PickPlaceContext';
 import { buildPlacementOrders } from '@/operations/placementOrders';
@@ -34,8 +33,8 @@ import type {
   RuntimeEvent,
 } from '@/types/runtime';
 import { PHASE_LABELS } from '@/types/runtime';
-import JobControlPanel from '@/components/production/JobControlPanel';
-import ProgressDisplay from '@/components/production/ProgressDisplay';
+import JobControlPanel, { StopBar, type Notice } from '@/components/production/JobControlPanel';
+import AppHeader, { StatusDot } from '@/components/layout/AppHeader';
 import EventLog, { runtimeEventToLogText } from '@/components/production/EventLog';
 import CameraDeviceSelector from '@/components/production/CameraDeviceSelector';
 import type { CameraSourceConfig } from '@/types/runtime';
@@ -44,38 +43,42 @@ import MotionConfigPanel from '@/components/production/MotionConfigPanel';
 import PlacementJobTable from '@/components/production/PlacementJobTable';
 import GlueSheetStatusPanel from '@/components/production/GlueSheetStatus';
 import CalibrationPanel from '@/components/production/CalibrationPanel';
+import FabricPanel from '@/components/production/FabricPanel';
+import DispenserPanel from '@/components/production/DispenserPanel';
 import VisionTunePanel from '@/components/production/VisionTunePanel';
-import OrientationModelSelector from '@/components/production/OrientationModelSelector';
 import LiveCameraView from '@/components/production/LiveCameraView';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
-import {
-  ArrowLeft,
-  Upload,
-  RefreshCw,
-  Factory,
-  ListOrdered,
-  Settings2,
-  ScrollText,
-  Gem,
-} from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { ScanSearch, Settings2 } from 'lucide-react';
+
+/** İşi durdurmayan uyarılar sarı, durduranlar kırmızı görünür. */
+function errorNotice(code: string, msg: string): Notice {
+  if (code === 'estop') {
+    return { tone: 'error', text: 'Acil durdurma yapıldı. Nedenini giderin, sonra makineyi yeniden hazırlayın.' };
+  }
+  if (code === 'vacuum_sensor_missing') {
+    return { tone: 'ask', text: 'Vakum sensörü kapalı: makine taşı tutup tutmadığını anlayamaz, gözünüz üstünde olsun.' };
+  }
+  if (code === 'fabric_offset_missing') {
+    return { tone: 'ask', text: 'Kumaşın yeri girilmemiş: taşlar kayık konabilir. Tasarım ekranında kumaşın kenarını seçin.' };
+  }
+  return { tone: 'error', text: msg };
+}
 
 export default function ProductionPage() {
   const { dxfScene, selectedDxfFile } = useDxf();
   const { stoneTypes, pickPlaceConfig } = usePickPlace();
 
   const [phase, setPhase] = useState<JobPhase>('idle');
+  const [fabricTick, setFabricTick] = useState(0);
+  const [guiding, setGuiding] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [secondsPerStone, setSecondsPerStone] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [total, setTotal] = useState(0);
-  const [jobId, setJobId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [detectedObjects, setDetectedObjects] = useState<DetectedStone[]>([]);
@@ -97,6 +100,9 @@ export default function ProductionPage() {
   const [glueError, setGlueError] = useState<string | null>(null);
   const [logEntries, setLogEntries] = useState<{ id: number; ts: Date; text: string }[]>([]);
   const [runtimeOnline, setRuntimeOnline] = useState<boolean | null>(null);
+  /** Komutların gittiği kanal; kapalıyken acil durdur dahil hiçbir komut makineye ulaşmaz. */
+  const [controlOpen, setControlOpen] = useState<boolean | null>(null);
+  const online = controlOpen === null ? null : controlOpen && runtimeOnline !== false;
   // P2-B12: offline guard + exponential backoff. Runtime offline iken
   // 8s interval her seferinde fetch yapar — CPU/network boşa. ``runtimeOnlineRef``
   // ile offline iken early-return; backoff 8s→16s→32s (max 32s).
@@ -158,9 +164,9 @@ export default function ProductionPage() {
       }
       if (opts.quiet) return;
       if (!res.ok && res.error) {
-        appendLog(`AI Hata: ${res.error}`);
+        appendLog(`Tarama hatası: ${res.error}`);
       } else if (res.objects) {
-        appendLog(`AI Snapshot: ${res.objects.length} nesne tespit edildi.`);
+        appendLog(`${res.objects.length} taş bulundu.`);
       }
       if (res.ai_status) {
         setAiStatus(res.ai_status as AiStatus);
@@ -181,6 +187,8 @@ export default function ProductionPage() {
           use_pca_angle: true,
           is_symmetric: true,
           draw: true,
+          // Kare Al: tüm taşlar. Pick job ayrı max_stones=1.
+          max_stones: 20,
         });
         applySnapshotResult(res, { quiet });
         const elapsedMs = performance.now() - t0;
@@ -196,7 +204,7 @@ export default function ProductionPage() {
         }
         return res;
       } catch (err) {
-        if (!quiet) appendLog(`Snapshot AI Tespiti Başarısız: ${err}`);
+        if (!quiet) appendLog(`Taşlar taranamadı: ${err}`);
         throw err;
       } finally {
         setAiLoading(false);
@@ -238,19 +246,14 @@ export default function ProductionPage() {
     if (on) {
       detectFpsEmaRef.current = 0;
       setDetectFps(null);
-      appendLog('Seri tespit açıldı');
+      appendLog('Sürekli tarama açıldı');
     } else {
-      appendLog('Seri tespit kapatıldı');
+      appendLog('Sürekli tarama kapatıldı');
     }
     setSerialDetect(on);
   };
 
   const refreshAux = useCallback(async () => {
-    // P2-B12: offline iken early-return — runtime down iken her 8s fetch yapma.
-    // İlk yükleme ve manuel refresh (runtimeOnlineRef === null) her zaman çalışır.
-    if (runtimeOnlineRef.current === false) {
-      return;
-    }
     setGlueLoading(true);
     try {
       const base = getDefaultRuntimeClientConfig().restBaseUrl;
@@ -261,7 +264,7 @@ export default function ProductionPage() {
       // P2-B12: online ise backoff'u resetle.
       if (online) refreshBackoffRef.current = 8000;
       if (!online) {
-        setGlueError('Runtime yanıt vermiyor');
+        setGlueError('Makine servisi yanıt vermiyor');
         setGlueStatus(null);
         // P2-B12: exponential backoff 8s→16s→32s (cap).
         refreshBackoffRef.current = Math.min(refreshBackoffRef.current * 2, 32000);
@@ -287,7 +290,7 @@ export default function ProductionPage() {
       setRuntimeOnline(false);
       runtimeOnlineRef.current = false;
       setGlueStatus(null);
-      setGlueError('Runtime bağlantısı kurulamadı');
+      setGlueError('Makine servisine bağlanılamadı');
       // P2-B12: backoff artır.
       refreshBackoffRef.current = Math.min(refreshBackoffRef.current * 2, 32000);
     } finally {
@@ -355,17 +358,48 @@ export default function ProductionPage() {
     return () => clearTimeout(timer);
   }, [refreshAux, appendLog]);
 
+  const syncStatus = useCallback(() => {
+    getJobStatus()
+      .then((st) => {
+        setPhase(st.phase);
+        setIndex(st.index);
+        setTotal(st.total);
+        if (st.phase !== 'paused') setGuiding(false);
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     const config = getDefaultRuntimeClientConfig();
+    let wasOpen = false; // her yeniden denemede günlüğe yazma
     controlRef.current = connectControlSocket(config, {
       onEvent: (ev: RuntimeEvent) => {
         appendLog(runtimeEventToLogText(ev));
         if (ev.evt === 'state') {
           setPhase(ev.data.phase);
+          if (ev.data.phase !== 'paused') setGuiding(false);
+          if (ev.data.phase === 'running' || ev.data.phase === 'preparing' || ev.data.phase === 'ready') setNotice(null);
           setIndex(ev.data.i);
           setTotal(ev.data.total);
         }
-        if (ev.evt === 'placed') setIndex(ev.data.i);
+        if (ev.evt === 'placed') {
+          setIndex(ev.data.i);
+          const sec = ev.data.took_ms / 1000;
+          setSecondsPerStone((prev) => (prev === null ? sec : prev * 0.9 + sec * 0.1));
+        }
+        if (ev.evt === 'error') {
+          setNotice(errorNotice(ev.data.code, ev.data.msg));
+          // Hata olayı yeni durumu taşımaz; ekranda geçersiz bir «Devam et» kalmasın.
+          if (ev.data.code === 'estop') {
+            setPhase('error');
+            setGuiding(false);
+          } else {
+            syncStatus();
+          }
+        }
+        if (ev.evt === 'stone_load_required' || ev.evt === 'operator_feed_required') {
+          setNotice({ tone: 'ask', text: runtimeEventToLogText(ev) });
+        }
         if (ev.evt === 'ai_status') {
           const s = ev.data.status;
           if (
@@ -393,29 +427,38 @@ export default function ProductionPage() {
             };
           });
         }
+        if (ev.evt === 'fabric_guide') setGuiding(true);
+        if (ev.evt === 'fabric_guide' || ev.evt === 'state') setFabricTick((n) => n + 1);
         if (ev.evt === 'glue_sheet_exhausted') {
           // Levha bitti → backend fazı 'paused' yapıyor; UI senkron kalsın.
           setPhase('paused');
-          appendLog('Yapışkan levha bitti — Levha sıfırla + Devam gerekli (§10).');
+          setNotice({ tone: 'ask', text: runtimeEventToLogText(ev), glue: true });
         }
         if (ev.evt === 'job_complete') setPhase('complete');
       },
+      // Makine servisi ne zaman açılırsa açılsın bağlan; vazgeçme.
+      reconnect: { maxAttempts: Infinity, maxDelayMs: 5000 },
       onOpen: () => {
+        setControlOpen(true);
+        wasOpen = true;
         setRuntimeOnline(true);
-        appendLog('Kontrol kanalı bağlandı');
+        appendLog('Makineye bağlanıldı');
+        // Sayfa iş sürerken açıldıysa ya da bağlantı koptuysa durum makineden alınır.
+        syncStatus();
       },
       onClose: () => {
+        setControlOpen(false);
         setRuntimeOnline(false);
-        appendLog('Kontrol kanalı kapandı');
+        if (wasOpen) appendLog('Makine bağlantısı kapandı');
+        wasOpen = false;
       },
-      onError: (err) => {
+      onError: () => {
         // P1-16: onError handler yoktu; WS hatası sessizce yutuluyordu.
         setRuntimeOnline(false);
-        appendLog(`Kontrol kanalı hatası: ${String(err)}`);
       },
     });
     return () => controlRef.current?.close();
-  }, [appendLog]);
+  }, [appendLog, syncStatus]);
 
   const handleUploadJob = async () => {
     setLoading(true);
@@ -425,6 +468,8 @@ export default function ProductionPage() {
 
       if (rows.length) {
         const orders = buildPlacementOrders(dxfScene!, stoneTypes, pickPlaceConfig);
+        // Satırlar taş türüne göre sıralı gelir. Hazneli makine (Klipper) tür değişince durup
+        // yeni taşı ister; eski makine karışık işi runtime'da reddeder.
         csv = placementOrdersToCsv(orders);
         savePlacementSnapshot({
           rows,
@@ -435,7 +480,7 @@ export default function ProductionPage() {
         const snap = loadPlacementSnapshot();
         if (!snap?.rows.length) {
           appendLog(
-            'Yerleştirme listesi yok. Planlamada kontur atayıp «Makineye gönder» veya CSV önizle kullanın.',
+            'Yerleştirme listesi yok. Tasarım ekranında taşları seçip «Makineye gönder» deyin.',
           );
           return;
         }
@@ -444,20 +489,21 @@ export default function ProductionPage() {
       }
 
       setCsvRows(rows);
-      const { jobId: id } = await uploadJob({
+      const { jobId } = await uploadJob({
         csv,
         dxf: selectedDxfFile ?? undefined,
         fileName: selectedDxfFile?.name,
       });
-      setJobId(id);
       const st = await getJobStatus();
       setPhase(st.phase);
       setIndex(st.index);
       setTotal(st.total);
-      appendLog(`Job yüklendi (${rows.length} satır): ${id}`);
+      appendLog(`İş yüklendi (${rows.length} taş): ${jobId}`);
       await refreshAux();
     } catch (e) {
-      appendLog(`Yükleme hatası: ${e}`);
+      const text = e instanceof Error ? e.message : String(e);
+      setNotice({ tone: 'error', text });
+      appendLog(`Yükleme hatası: ${text}`);
     } finally {
       setLoading(false);
     }
@@ -465,439 +511,222 @@ export default function ProductionPage() {
 
   const sendCmd = (cmd: ControlCommand) => controlRef.current?.send(cmd);
 
-  const phaseBadgeVariant = useMemo(() => {
-    if (phase === 'running') return 'default';
-    if (phase === 'error') return 'destructive';
-    if (phase === 'complete') return 'secondary';
-    if (phase === 'ready') return 'outline';
-    return 'secondary';
-  }, [phase]);
-
+  // Falcon açılışta yüklenmez; "uninitialized" iken Kare Al tıklanabilir (yüklemeyi başlatır).
+  // Seri mod ise hazır olana kadar kilitli kalır, yoksa yüklenirken istek yağdırır.
   const falconBusy = aiStatus != null && aiStatus !== 'ready';
+  const snapshotBlocked = falconBusy && aiStatus !== 'uninitialized';
 
-  const [settingsTab, setSettingsTab] = useState('vision');
+  const [settingsTab, setSettingsTab] = useState('glue');
+  const openSettings = (tab: string) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+  const scanLabel = serialDetect
+    ? 'Taranıyor…'
+    : aiLoading
+      ? 'Taranıyor…'
+      : aiStatus === 'warming_up' || aiStatus === 'loading'
+        ? 'Model yükleniyor…'
+        : 'Taşları tara';
 
   return (
-    <>
-      <div className="flex h-screen flex-col overflow-hidden bg-background">
-        {/* === Header — minimal, tek satır === */}
-      <header className="shrink-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md">
-        <div className="px-4 py-2 flex items-center gap-3">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+      <AppHeader>
+        <span className="mr-2 hidden sm:inline">
+          <StatusDot
+            tone={online === null ? 'idle' : !online || phase === 'error' ? 'bad' : phase === 'paused' ? 'warn' : 'ok'}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Planlama
-          </Link>
-          <div className="h-4 w-px bg-border" />
-          <Factory className="w-4 h-4 text-primary" />
-          <h1 className="text-sm font-semibold">Production</h1>
-          <Badge variant={phaseBadgeVariant} className="text-[10px] ml-1">
-            {PHASE_LABELS[phase]}
-          </Badge>
-          {runtimeOnline != null && (
-            <Badge
-              variant={runtimeOnline ? 'outline' : 'destructive'}
-              className="text-[10px]"
-            >
-              {runtimeOnline ? '● Çevrimiçi' : '○ Kapalı'}
-            </Badge>
-          )}
-          <div className="flex-1" />
-          {jobId && (
-            <span className="text-[10px] text-muted-foreground font-mono truncate max-w-[120px]">
-              {jobId}
-            </span>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1.5 text-xs"
-            asChild
-          >
-            <Link href="/production/new-stone">
-              <Gem className="w-3 h-3" />
-              Yeni Taş Tanıt
-            </Link>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 w-7 p-0"
-            onClick={() => refreshAux()}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </Button>
-          <Button
-            size="sm"
-            className="h-7 gap-1.5 text-xs"
-            onClick={handleUploadJob}
-            disabled={loading || csvRows.length === 0}
-          >
-            <Upload className="w-3 h-3" />
-            {loading ? 'Yükleniyor…' : 'Job yükle'}
-          </Button>
-        </div>
-      </header>
+            {online === null ? 'Bağlanıyor…' : !online ? 'Bağlantı yok' : guiding ? 'Hizalama bekliyor' : PHASE_LABELS[phase]}
+          </StatusDot>
+        </span>
+        <Button size="sm" variant="ghost" onClick={() => setSettingsOpen(true)}>
+          <Settings2 />
+          Ayarlar
+        </Button>
+      </AppHeader>
 
-      {/* === Ana alan: 2 kolon === */}
-      <div className="flex flex-1 min-h-0">
-        {/* SOL: Kamera (büyük) + İş kontrolü (altta) */}
-        <main className="flex-1 min-w-0 flex flex-col min-h-0 border-r border-border/60">
-          <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <main className="flex h-[38vh] min-w-0 shrink-0 flex-col lg:h-auto lg:flex-1">
+          <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
             {aiSnapshotResult?.image_base64 ? (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={aiSnapshotResult.image_base64}
-                alt="Son AI snapshot"
+                alt="Bulunan taşların işaretlendiği son kare"
                 className="absolute inset-0 h-full w-full object-contain"
               />
             ) : (
-              <LiveCameraView
-                enabled={runtimeOnline !== false}
-                fill
-                className="absolute inset-0 h-full w-full"
-              />
+              <LiveCameraView enabled={runtimeOnline !== false} fill className="absolute inset-0 h-full w-full" />
             )}
-            <SnapshotHud
-              phase={phase}
-              index={index}
-              total={total}
-              detectedCount={detectedObjects.length}
-              cameraReady={cameraReady}
-              aiLoading={aiLoading}
-              aiStatus={aiStatus}
-              serialDetect={serialDetect}
-              detectFps={detectFps}
-              detectLatencyMs={detectLatencyMs}
-            />
+            <p className="pointer-events-none absolute left-3 top-3 rounded-md bg-black/70 px-2.5 py-1.5 text-sm tabular-nums text-white">
+              {aiSnapshotResult
+                ? `${detectedObjects.length} taş bulundu${detectLatencyMs !== null ? `, ${(detectLatencyMs / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} sn` : ''}${serialDetect && detectFps !== null ? `, saniyede ${detectFps.toFixed(1)} kare` : ''}`
+                : runtimeOnline === false
+                  ? 'Görüntü yok'
+                  : cameraReady
+                  ? 'Tepsi, canlı'
+                  : 'Kamera seçilmedi'}
+              {aiStatus === 'error' && ' · model yüklenemedi'}
+            </p>
+            {aiSnapshotResult && !serialDetect && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="absolute right-3 top-3"
+                onClick={() => {
+                  setAiSnapshotResult(null);
+                  setDetectedObjects([]);
+                }}
+              >
+                Canlı görüntüye dön
+              </Button>
+            )}
           </div>
-
-          {/* Kamera alt araç çubuğu: cihaz + orientation model + kare alma */}
-          <div className="shrink-0 border-t border-border/60 bg-card/50 px-3 py-2 flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
+          <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-card px-4 py-2.5">
+            <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
               <CameraDeviceSelector
-                disabled={loading}
+                key={online ? 'bagli' : 'kopuk'} // bağlantı gelince kameraları yeniden al
+                disabled={loading || !online}
                 onSelected={(cfg: CameraSourceConfig) => {
                   setCameraReady(true);
                   appendLog(`Kamera bağlandı: ${cfg.kind} / ${cfg.source_id}`);
                 }}
               />
-              <div className="h-4 w-px bg-border hidden sm:block" />
-              <OrientationModelSelector
-                disabled={loading || !runtimeOnline}
-                onChanged={(m) => {
-                  appendLog(
-                    `Orientation model: ${m.label}` +
-                      (m.best_val_acc != null
-                        ? ` (val ${(m.best_val_acc * 100).toFixed(0)}%)`
-                        : ''),
-                  );
-                }}
-                onError={(msg) => appendLog(`Orientation model: ${msg}`)}
+            </div>
+            <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-muted-foreground">
+              <Switch
+                checked={serialDetect}
+                onCheckedChange={handleSerialToggle}
+                disabled={loading || !runtimeOnline || falconBusy}
               />
-            </div>
-
-            <div className="flex items-center gap-2.5 ml-auto shrink-0">
-              <label
-                className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none"
-                title="Açıkken cevap geldikçe yeni kare alınır"
-              >
-                <Switch
-                  checked={serialDetect}
-                  onCheckedChange={handleSerialToggle}
-                  disabled={loading || !runtimeOnline || falconBusy}
-                  className="h-5 w-9 data-[state=checked]:bg-purple-600 [&>span]:h-4 [&>span]:w-4 [&>span]:data-[state=checked]:translate-x-4"
-                />
-                <span className={serialDetect ? 'text-purple-300 font-medium' : ''}>
-                  Seri
-                </span>
-              </label>
-              {serialDetect && detectFps != null && (
-                <Badge
-                  variant="outline"
-                  className="text-[10px] h-5 px-1.5 tabular-nums border-purple-500/40 text-purple-200"
-                >
-                  {detectFps.toFixed(1)} FPS
-                </Badge>
-              )}
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                disabled={aiLoading || serialDetect || !runtimeOnline || falconBusy}
-                onClick={handleRunAiSnapshot}
-                className="h-7 px-3 text-xs bg-purple-600 hover:bg-purple-500 text-white font-semibold shadow-md shadow-purple-900/30 flex items-center gap-1.5"
-                title={
-                  serialDetect
-                    ? 'Seri mod açık — tek kare için kapatın'
-                    : falconBusy && aiStatus === 'warming_up'
-                      ? 'AI modeli derleniyor — hazır olunca deneyin'
-                      : falconBusy && aiStatus === 'loading'
-                        ? 'AI modeli yükleniyor…'
-                        : falconBusy && aiStatus === 'error'
-                          ? 'AI model hatası — runtime logunu kontrol edin'
-                          : 'Tek kare AI tespiti'
-                }
-              >
-                <span className="inline-block w-2 h-2 rounded-full bg-purple-300 animate-pulse" />
-                {serialDetect
-                  ? 'Seri…'
-                  : aiLoading
-                    ? 'Analiz…'
-                    : falconBusy && aiStatus === 'warming_up'
-                      ? 'Derleniyor…'
-                      : falconBusy && aiStatus === 'loading'
-                        ? 'Yükleniyor…'
-                        : 'Kare Al'}
-              </Button>
-            </div>
-          </div>
-
-          {/* İş kontrolü — alt panel */}
-          <div className="shrink-0 border-t border-border/60 bg-card/60 p-3 space-y-3">
-            <ProgressDisplay phase={phase} index={index} total={total} />
-            <JobControlPanel
-              phase={phase}
-              disabled={loading || !runtimeOnline}
-              onStart={() => sendCmd({ cmd: 'start' })}
-              onPause={() => sendCmd({ cmd: 'pause' })}
-              onResume={() => sendCmd({ cmd: 'resume' })}
-              onStop={() => sendCmd({ cmd: 'stop' })}
-              onEstop={() => sendCmd({ cmd: 'estop' })}
-            />
+              Sürekli tara
+            </label>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={aiLoading || serialDetect || !runtimeOnline || snapshotBlocked}
+              onClick={handleRunAiSnapshot}
+              title={aiStatus === 'uninitialized' ? 'Model ilk kullanımda yüklenir, 1-3 dakika sürebilir' : undefined}
+            >
+              <ScanSearch />
+              {scanLabel}
+            </Button>
           </div>
         </main>
 
-        {/* SAĞ: Açılır kapanır paneller (Accordion) */}
-        <aside className="w-full lg:w-[min(400px,36vw)] shrink-0 flex flex-col min-h-0 bg-card/30 overflow-y-auto custom-scrollbar">
-          <Accordion
-            type="multiple"
-            defaultValue={['summary', 'placement']}
-            className="flex flex-col"
-          >
-            {/* Planlama özeti */}
-            <AccordionItem value="summary" className="border-b border-border/60">
-              <AccordionTrigger className="px-3 py-2.5 text-xs hover:no-underline">
-                <div className="flex items-center gap-1.5">
-                  <Factory className="w-3.5 h-3.5 text-primary" />
-                  <span className="font-medium">Planlama Özeti</span>
-                </div>
-              </AccordionTrigger>
-              <AccordionContent className="px-3 pb-3 pt-0">
-                <PlanningSummaryCard
-                  bundle={planningBundle}
-                  glueStatus={glueStatus}
-                  csvRowCount={csvRows.length}
-                  fileName={
-                    selectedDxfFile?.name ?? loadPlacementSnapshot()?.fileName
-                  }
-                />
-              </AccordionContent>
-            </AccordionItem>
-
-            {/* Yerleştirme tablosu */}
-            <AccordionItem value="placement" className="border-b border-border/60">
-              <AccordionTrigger className="px-3 py-2.5 text-xs hover:no-underline">
-                <div className="flex items-center gap-1.5">
-                  <ListOrdered className="w-3.5 h-3.5 text-primary" />
-                  <span className="font-medium">Yerleştirme</span>
-                  {csvRows.length > 0 && (
-                    <Badge variant="secondary" className="text-[10px] ml-1">
-                      {csvRows.length} satır
-                    </Badge>
-                  )}
-                </div>
-              </AccordionTrigger>
-              <AccordionContent className="px-2 pb-2 pt-0 max-h-[400px] overflow-y-auto">
-                <PlacementJobTable
-                  rows={csvRows}
-                  activeIndex={index}
-                  phase={phase}
-                  compact
-                />
-              </AccordionContent>
-            </AccordionItem>
-
-            {/* Ayarlar — tab içinde */}
-            <AccordionItem value="settings" className="border-b border-border/60">
-              <AccordionTrigger className="px-3 py-2.5 text-xs hover:no-underline">
-                <div className="flex items-center gap-1.5">
-                  <Settings2 className="w-3.5 h-3.5 text-primary" />
-                  <span className="font-medium">Ayarlar</span>
-                </div>
-              </AccordionTrigger>
-              <AccordionContent className="px-3 pb-3 pt-2 space-y-2">
-                <Tabs value={settingsTab} onValueChange={setSettingsTab}>
-                  <TabsList className="h-8 w-full grid grid-cols-4 bg-muted/50">
-                    <TabsTrigger value="vision" className="text-[10px] h-6 px-1">
-                      Görüntü
-                    </TabsTrigger>
-                    <TabsTrigger value="glue" className="text-[10px] h-6 px-1">
-                      Yapışkan
-                    </TabsTrigger>
-                    <TabsTrigger value="cal" className="text-[10px] h-6 px-1">
-                      Kalibrasyon
-                    </TabsTrigger>
-                    <TabsTrigger value="motion" className="text-[10px] h-6 px-1">
-                      Motion
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
-                <div className="max-h-[400px] overflow-y-auto custom-scrollbar pt-1">
-                  {settingsTab === 'vision' && (
-                    <VisionTunePanel
-                      objects={detectedObjects}
-                      aiSnapshotResult={aiSnapshotResult}
-                    />
-                  )}
-                  {settingsTab === 'glue' && (
-                    <GlueSheetStatusPanel
-                      status={glueStatus}
-                      loading={glueLoading}
-                      error={glueError}
-                      runtimeOnline={runtimeOnline}
-                      activeIndex={index}
-                      phase={phase}
-                      onReset={async () => {
-                        await resetGlueSheet();
-                        await refreshAux();
-                        appendLog('Glue sheet sıfırlandı');
-                      }}
-                    />
-                  )}
-                  {settingsTab === 'cal' && (
-                    <CalibrationPanel summary={calSummary} onRefresh={refreshAux} />
-                  )}
-                  {settingsTab === 'motion' && (
-                    <div className="space-y-3">
-                      <MotionPortSelector
-                        disabled={loading}
-                        onSelected={(status) => {
-                          appendLog(
-                            status.mock_hardware
-                              ? 'Motion: mock hardware'
-                              : `Motion USB: ${status.serial_port}`,
-                          );
-                        }}
-                      />
-                      <MotionConfigPanel
-                        disabled={loading}
-                        onSaved={() => appendLog('Motion config kaydedildi')}
-                      />
-                    </div>
-                  )}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
-
-            {/* Olay günlüğü */}
-            <AccordionItem value="log" className="border-b border-border/60">
-              <AccordionTrigger className="px-3 py-2.5 text-xs hover:no-underline">
-                <div className="flex items-center gap-1.5">
-                  <ScrollText className="w-3.5 h-3.5 text-primary" />
-                  <span className="font-medium">Olay Günlüğü</span>
-                  <Badge variant="secondary" className="text-[9px] h-4 px-1">
-                    {logEntries.length}
-                  </Badge>
-                </div>
-              </AccordionTrigger>
-              <AccordionContent className="px-3 pb-3 pt-0 max-h-[200px] overflow-y-auto">
-                <EventLog entries={logEntries} />
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
+        <aside className="flex min-h-0 w-full flex-1 flex-col border-t border-border bg-card lg:w-[400px] lg:flex-none lg:border-l lg:border-t-0">
+          <div className="shrink-0 border-b border-border">
+            <JobControlPanel
+              phase={phase}
+              online={online}
+              loading={loading}
+              index={index}
+              total={total}
+              secondsPerStone={secondsPerStone}
+              rowCount={csvRows.length}
+              guiding={guiding}
+              notice={notice}
+              onLoad={handleUploadJob}
+              onStart={() => sendCmd({ cmd: 'start' })}
+              onPause={() => sendCmd({ cmd: 'pause' })}
+              onResume={() => sendCmd({ cmd: 'resume' })}
+              onRetry={() => void refreshAux()}
+              onOpenGlue={() => openSettings('glue')}
+            />
+          </div>
+          <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+            {runtimeOnline && phase !== 'running' && phase !== 'stopping' && (
+              <section className="space-y-3 p-4">
+                {!guiding && <h2 className="text-sm font-semibold">Kumaş</h2>}
+                <FabricPanel tick={fabricTick} active={guiding} onLog={appendLog} onGuide={setGuiding} />
+              </section>
+            )}
+            <section className="p-4">
+              <Tabs defaultValue="rows">
+                <TabsList className="mb-3 grid w-full grid-cols-3">
+                  <TabsTrigger value="rows">Taşlar</TabsTrigger>
+                  <TabsTrigger value="summary">Özet</TabsTrigger>
+                  <TabsTrigger value="log">Olaylar</TabsTrigger>
+                </TabsList>
+                <TabsContent value="rows">
+                  <PlacementJobTable rows={csvRows} activeIndex={index} phase={phase} />
+                </TabsContent>
+                <TabsContent value="summary">
+                  <PlanningSummaryCard
+                    bundle={planningBundle}
+                    glueStatus={glueStatus}
+                    csvRowCount={csvRows.length}
+                    fileName={selectedDxfFile?.name}
+                  />
+                </TabsContent>
+                <TabsContent value="log" className="max-h-[360px] overflow-y-auto">
+                  <EventLog entries={logEntries} />
+                </TabsContent>
+              </Tabs>
+            </section>
+          </div>
+          <StopBar
+            phase={phase}
+            online={online}
+            onStop={() => sendCmd({ cmd: 'stop' })}
+            onEstop={() => sendCmd({ cmd: 'estop' })}
+          />
         </aside>
       </div>
-    </div>
-    </>
-  );
-}
 
-/**
- * Snapshot HUD — canlı stream yok; faz + son tespit özeti.
- */
-function SnapshotHud({
-  phase,
-  index,
-  total,
-  detectedCount,
-  cameraReady,
-  aiLoading,
-  aiStatus,
-  serialDetect,
-  detectFps,
-  detectLatencyMs,
-}: {
-  phase: JobPhase;
-  index: number;
-  total: number;
-  detectedCount: number;
-  cameraReady: boolean;
-  aiLoading: boolean;
-  aiStatus: AiStatus | null;
-  serialDetect: boolean;
-  detectFps: number | null;
-  detectLatencyMs: number | null;
-}) {
-  const phaseColor =
-    phase === 'running'
-      ? 'bg-green-500/80'
-      : phase === 'error'
-        ? 'bg-red-500/80'
-        : phase === 'paused'
-          ? 'bg-amber-500/80'
-          : 'bg-black/60';
-  const aiBadge =
-    aiStatus === 'ready'
-      ? { className: 'bg-emerald-700/90 text-white', label: 'AI hazır' }
-      : aiStatus === 'warming_up'
-        ? { className: 'bg-amber-600/90 text-white', label: 'AI derleniyor…' }
-        : aiStatus === 'loading'
-          ? { className: 'bg-amber-600/90 text-white', label: 'AI yükleniyor…' }
-          : aiStatus === 'error'
-            ? { className: 'bg-red-600/90 text-white', label: 'AI hata' }
-            : aiStatus
-              ? { className: 'bg-black/60 text-white', label: `AI: ${aiStatus}` }
-              : null;
-  return (
-    <div className="absolute top-2 right-2 flex flex-col gap-1.5 items-end pointer-events-none">
-      <Badge className={`${phaseColor} text-white text-[10px] border-0`}>
-        {PHASE_LABELS[phase]}
-      </Badge>
-      {total > 0 && (
-        <Badge className="bg-black/60 text-white text-[10px] border-0 tabular-nums">
-          {index} / {total}
-        </Badge>
-      )}
-      <Badge className="bg-black/60 text-white text-[10px] border-0">
-        {cameraReady ? 'Kamera bağlı' : 'Kamera seç'}
-      </Badge>
-      {aiBadge && (
-        <Badge className={`${aiBadge.className} text-[10px] border-0`}>
-          {aiBadge.label}
-        </Badge>
-      )}
-      {serialDetect && (
-        <Badge className="bg-purple-700/90 text-white text-[10px] border-0">
-          Seri{detectFps != null ? ` · ${detectFps.toFixed(1)} FPS` : '…'}
-        </Badge>
-      )}
-      {aiLoading && !serialDetect && (
-        <Badge className="bg-purple-700/90 text-white text-[10px] border-0">
-          Analiz…
-        </Badge>
-      )}
-      {detectLatencyMs != null && !aiLoading && (
-        <Badge className="bg-black/60 text-white text-[10px] border-0 tabular-nums">
-          {detectLatencyMs} ms
-        </Badge>
-      )}
-      {detectedCount > 0 && (
-        <Badge className="bg-black/60 text-white text-[10px] border-0">
-          {detectedCount} taş
-        </Badge>
-      )}
+      <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <SheetContent className="flex w-full flex-col gap-0 bg-card p-0 sm:max-w-lg">
+          <SheetHeader className="p-6 pb-4">
+            <SheetTitle>Ayarlar</SheetTitle>
+            <SheetDescription>Makine kurulurken ya da parça değişince kullanılır.</SheetDescription>
+          </SheetHeader>
+          <Tabs value={settingsTab} onValueChange={setSettingsTab} className="flex min-h-0 flex-1 flex-col">
+            <TabsList className="mx-6 grid grid-cols-4">
+              <TabsTrigger value="glue">Yapıştırıcı</TabsTrigger>
+              <TabsTrigger value="vision">Kamera</TabsTrigger>
+              <TabsTrigger value="cal">Konum</TabsTrigger>
+              <TabsTrigger value="motion">Makine</TabsTrigger>
+            </TabsList>
+            <div className="min-h-0 flex-1 overflow-y-auto p-6">
+              <TabsContent value="glue" className="mt-0 space-y-6">
+                <DispenserPanel onLog={appendLog} />
+                <GlueSheetStatusPanel
+                  status={glueStatus}
+                  loading={glueLoading}
+                  error={glueError}
+                  runtimeOnline={runtimeOnline}
+                  activeIndex={index}
+                  phase={phase}
+                  onReset={async () => {
+                    try {
+                      await resetGlueSheet();
+                      await refreshAux();
+                      appendLog('Yapıştırıcı sayacı sıfırlandı');
+                    } catch (e) {
+                      appendLog(`Sayaç sıfırlanamadı: ${e instanceof Error ? e.message : e}`);
+                    }
+                  }}
+                />
+              </TabsContent>
+              <TabsContent value="vision" className="mt-0 space-y-6">
+                <VisionTunePanel objects={detectedObjects} aiSnapshotResult={aiSnapshotResult} />
+              </TabsContent>
+              <TabsContent value="cal" className="mt-0">
+                <CalibrationPanel summary={calSummary} onRefresh={refreshAux} />
+              </TabsContent>
+              <TabsContent value="motion" className="mt-0 space-y-6">
+                <MotionPortSelector
+                  disabled={loading}
+                  onSelected={(status) =>
+                    appendLog(status.mock_hardware ? 'Taklit makine seçildi' : `Makine bağlantısı: ${status.serial_port}`)
+                  }
+                />
+                <MotionConfigPanel disabled={loading} onSaved={() => appendLog('Hareket ayarları kaydedildi')} />
+              </TabsContent>
+            </div>
+          </Tabs>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
